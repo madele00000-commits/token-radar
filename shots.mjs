@@ -86,6 +86,13 @@ async function main() {
     await scrollToRows();
     await settle(250);
     await page.screenshot({ path: join(shotsDir, "3-filtered.png") });
+
+    // Shot 4 — the Method & validation view: blind rounds, ablations, odds tests.
+    await page.click('button[data-view="method"]');
+    await settle(700);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await settle(300);
+    await page.screenshot({ path: join(shotsDir, "4-method.png") });
   } finally {
     await browser.close();
     server.close();
