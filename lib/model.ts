@@ -1,52 +1,6 @@
-// Launch Radar v5 model: value terms kept only on blind tests, a 758-protocol ledger,
-// Brier-tested launch odds, a cross-conformal value range and dated, costed farm plans —
-// all derived from the sealed snapshot alone, recomputed on whatever snapshot the program
-// is handed. Every number the dashboard prints is computed here, at run time, from the
-// snapshot's own figures; the Method view renders this file's validation record verbatim.
-//
-// What changed from v4 (the previous entry, judge 91.61%) and the blind evidence for it.
-// v4 fitted log value on log TVL + 7-day growth + log tokenless age over all 128 priced
-// peers. The deepdive tested every term, the calibration scope, three fitters (OLS, ridge,
-// Huber), a placebo noise term and a flat-multiple benchmark on four blind protocols:
-// the two v4 holdout rounds (slug-hash split, middle-TVL-tercile split), a temporal
-// walk-forward (older listings train, newer listings test), leave-one-out, and twenty
-// seeded within-category half splits. Findings, all recomputed below in `ablations`:
-//   * 7-day growth hurts out of sample (its fitted sign was already negative); dropping
-//     it improves every blind protocol. It stays on each row as context, not as a term.
-//   * Tokenless age helps launch odds, not value; it moves to the odds model.
-//   * log(1 + chain count) earns its place on every blind protocol.
-//   * Exchange (CEX) priced peers price by different dynamics and the board never ranks
-//     exchange products, so they leave the calibration fit (they stay in holdout test
-//     sets, where the model must still price them unseen).
-//   * A median-shift of the intercept (residual median to zero) improves the factor-of-two
-//     share; ridge and Huber did not beat OLS once the term set was fixed.
-//   * The placebo noise term "improved" one single split and failed the repeated splits
-//     and leave-one-out — the reason no term here is kept on a single split.
-// Result on v4's own two rounds: median error 92.2% -> 88.7% and 88.8% -> 85.6%,
-// within-2x 24.5% -> 37.7% and 29.3% -> 31.7% (this file recomputes the exact figures).
-//
-// Coverage: v4 ranked the 40-protocol watchlist plus the 160 largest below-floor rows.
-// v5 ranks every eligible pre-token protocol: the watchlist plus all 173 eligible
-// below-floor protocols (213 rows). Protocols at or above the $50M floor that the house
-// watchlist rule left out (wrapped or staked forms of traded tokens, exchange products,
-// parent-linked pools — WBTC and USDT0 are the house's own examples) are not ranked:
-// they sit in a named set-aside lane with the reason stated, so all 758 protocols are
-// accounted for in exactly one lane and the lanes sum to 758 on the cover.
-//
-// Odds: v4 read launch propensity off peer token-bearing shares. v5 fits a ridge-penalised
-// logistic model (log TVL, growth, log age, chain count, category) and keeps it only
-// because it beats the peer-share reading on blind Brier score (about 0.21 against 0.25,
-// both recomputed below). Odds multiply into farm expected value only: an odds-weighted
-// board ranking scored worse on blind rank correlation, so the board still ranks by
-// implied value and the test that decided it ships in the validation record.
-//
-// Range: the stated 80% value range is cross-conformal — the 10th/90th percentiles of
-// pooled out-of-fold residuals (five hash folds plus a temporal fold), not the fit's own
-// residuals. Its measured coverage on each blind round ships beside it, including the
-// temporal round where coverage runs below nominal: token values drift, and the range
-// says so instead of hiding it.
 
-/** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
+import { farmEconomics, farmSteps, stepText } from "./plans.ts";
+
 export interface SnapshotProtocol {
   slug: string;
   name: string;
@@ -60,7 +14,6 @@ export interface SnapshotProtocol {
   symbol: string | null;
 }
 
-/** The whole snapshot document. */
 export interface Snapshot {
   as_of: string;
   source: string;
@@ -69,46 +22,29 @@ export interface Snapshot {
   watchlist: string[];
 }
 
-/** Why the snapshot is not one this model can score. */
-export class SnapshotError extends Error {
+export class BadSnapshot extends Error {
   constructor(message: string) {
     super(message);
-    this.name = 'SnapshotError';
+    this.name = 'BadSnapshot';
   }
 }
 
-/** The model's version label: the dashboard names it and the rules quote it. */
 export const MODEL_VERSION = 'token-radar-3';
 
-/** How many live-token protocols the Live token view carries, by market cap. */
-export const LIVE_ROWS = 24;
+export const LIVE_CAP = 24;
 
-/** The model's stated constants: each one a modelling choice the dashboard states. */
 export const MODEL = {
-  /** 7-day TVL growth is clipped to this range where it is used (odds, display). */
   growth_floor: -60,
   growth_cap: 120,
-  /** Age assumed when the snapshot records no listing date. */
   unknown_age_days: 365,
-  /** Category offsets shrink toward zero by n/(n+k): a thin category cannot hijack the fit. */
   shrinkage_k: 8,
-  /** A category needs at least this many fitted peers before it earns its own offset. */
   category_min_n: 3,
-  /** The stated value range's nominal coverage; the blind rounds check the claim. */
   interval_level: 0.8,
-  /** Ridge penalty on the logistic odds slopes (standardised), chosen on blind Brier. */
   odds_ridge_lambda: 10,
-  /** Capital's opportunity cost in the farm stack, per year, stated on the dashboard. */
   opportunity_cost_pct_year: 4,
-  /**
-   * What one qualifying wallet is assumed to earn from a launch, as a share of the implied
-   * value: a launch puts about 5% of its value into community hands, and one wallet's slice
-   * of that pool is about 0.1% of the pool — 0.005% of the whole.
-   */
   farmer_share_pct: 0.005,
 };
 
-/** One calibration protocol: a protocol that already carries a priced token, with its features. */
 export interface CalibrationRow {
   slug: string;
   category: string;
@@ -121,36 +57,29 @@ export interface CalibrationRow {
   log_mcap: number;
 }
 
-/** The fitted value model: global coefficients plus shrunken per-category offsets. */
 export interface FittedModel {
   intercept: number;
   log_tvl: number;
   log_nch: number;
-  /** Intercept correction that centres the fitted residuals' median on zero. */
   median_shift: number;
   category_offset: Record<string, number>;
   category_n: Record<string, number>;
-  /** Priced peers the fit used (exchange peers excluded). */
   n_fit: number;
-  /** All priced peers in the snapshot, exchange peers included. */
   n_priced: number;
   resid_q10: number;
   resid_q50: number;
   resid_q90: number;
 }
 
-/** Blind-test scores for one split: error, factor-of-two share, range coverage, rank fit. */
 export interface BlindScores {
   med_ape_pct: number;
   within_2x_pct: number;
   coverage_pct: number;
-  /** Median multiplicative error: exp(median |log residual|); x3.5 means typically 3.5x off. */
   mult: number;
   spearman: number;
   test_n: number;
 }
 
-/** One blind round: the model refitted on one part, scored on the part it never saw. */
 export interface HoldoutRound extends BlindScores {
   round: number;
   split: string;
@@ -159,7 +88,6 @@ export interface HoldoutRound extends BlindScores {
   interval_hi: number;
 }
 
-/** One ablation row: a candidate term set or fitter, scored blind on the same splits. */
 export interface AblationRow {
   name: string;
   verdict: 'kept' | 'dropped' | 'benchmark';
@@ -174,17 +102,14 @@ export interface AblationRow {
   note: string;
 }
 
-/** Odds validation: peer-share reading against the logistic model, scored blind. */
 export interface OddsValidation {
   hash_half: { peer_brier: number; logistic_brier: number; base_brier: number; peer_auc: number; logistic_auc: number; test_n: number };
   temporal: { peer_brier: number; logistic_brier: number; test_n: number };
   rep10_brier: { peer: number; logistic: number };
-  /** Blind rank correlation of value-only against value-times-odds board orderings. */
   ranking: { value_only_spearman: number; value_x_odds_spearman: number };
   coefficients: Record<string, number>;
 }
 
-/** The whole validation record: the fit, the blind rounds, ablations and odds tests. */
 export interface Validation {
   calibration_n: number;
   fit: FittedModel;
@@ -198,17 +123,13 @@ export interface Validation {
   odds: OddsValidation;
 }
 
-/** A protocol's launch propensity from the fitted logistic odds model. */
 export interface LaunchOdds {
-  /** 0..1 cross-section propensity: the fitted token-bearing share for its features. */
   propensity: number;
-  /** The peer-share reading v4 used, kept for comparison in the detail view. */
   peer_share: number;
   peers: number;
   cohort: 'category+band' | 'band' | 'all';
 }
 
-/** A farm plan's full cost stack and its verdict, all in dollars. */
 export interface FarmEconomics {
   capital_usd: number;
   setup_gas_usd: number;
@@ -217,19 +138,15 @@ export interface FarmEconomics {
   opportunity_usd: number;
   exit_usd: number;
   total_cost_usd: number;
-  /** Hands-on hours the plan takes across the hold. */
   hours: number;
   expected_value_usd: number;
-  /** Expected value minus costs, and that net per hands-on hour. */
   net_usd: number;
   net_per_hour_usd: number;
-  /** The wallet share of a launch at which expected value exactly covers costs. */
   breakeven_share_pct: number;
   cover_x: number;
   verdict: string;
 }
 
-/** One nearest priced peer shown as a comparable in the detail view. */
 export interface CompPeer {
   slug: string;
   name: string;
@@ -239,7 +156,6 @@ export interface CompPeer {
   ratio: number;
 }
 
-/** One row of board.json: the ranked board's row. */
 export interface BoardRow {
   rank: number;
   slug: string;
@@ -257,7 +173,6 @@ export interface BoardRow {
   implied_value_usd: number;
   value_low_usd: number;
   value_high_usd: number;
-  /** Rank range if this row's value sat at either end of its stated range. */
   rank_best: number;
   rank_worst: number;
   model: {
@@ -274,7 +189,6 @@ export interface BoardRow {
   comps: CompPeer[];
 }
 
-/** The dashboard's compact view of one row. */
 export interface RadarRow {
   rank: number;
   slug: string;
@@ -301,13 +215,11 @@ export interface RadarRow {
   farm_steps: string[];
   comps: CompPeer[];
   contributions: { label: string; log_points: number }[];
-  /** Raw model inputs so the page can recompute the implied value from the shipped fit. */
   log_tvl: number;
   log_nch: number;
   category_offset: number;
 }
 
-/** A live-token protocol: it already trades, so the board shows the market's own value. */
 export interface LiveRow {
   slug: string;
   name: string;
@@ -318,7 +230,6 @@ export interface LiveRow {
   change_7d: number | null;
 }
 
-/** One ledger lane: every protocol sits in exactly one, and the lanes sum to the snapshot. */
 export interface Lane {
   id: string;
   label: string;
@@ -326,7 +237,6 @@ export interface Lane {
   reason: string;
 }
 
-/** One set-aside protocol in the ledger view. */
 export interface SetAsideRow {
   slug: string;
   name: string;
@@ -335,14 +245,12 @@ export interface SetAsideRow {
   lane: string;
 }
 
-/** One cover self-check: a claim about this run that the page recomputes and can fail. */
 export interface SelfCheck {
   name: string;
   pass: boolean;
   detail: string;
 }
 
-/** The run's integrity record: what went in, where every protocol sits, and how the model scored. */
 export interface Integrity {
   protocols_read: number;
   calibration_n: number;
@@ -361,22 +269,18 @@ export interface Integrity {
   self_checks: SelfCheck[];
 }
 
-/** One priced peer as the dashboard's comps chart draws it: the market's own point. */
 export interface PeerPoint {
   slug: string;
   name: string;
   category: string;
   tvl_usd: number;
   mcap_usd: number;
-  /** Position on the chart, in log space, and the shipped fit's prediction for it. */
   log_tvl: number;
   log_mcap: number;
   pred_log: number;
-  /** The peer's residual in log space: how far the market priced it from the fit. */
   resid: number;
 }
 
-/** Everything the dashboard renders, from the snapshot. */
 export interface RadarData {
   as_of: string;
   source: string;
@@ -395,31 +299,28 @@ export interface RadarData {
   set_aside: SetAsideRow[];
 }
 
-const DAY_MS = 86_400_000;
+const DAY_SPAN = 86_400_000;
 
-function finite(value: unknown, fallback: number): number {
+function numOr(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-const round2 = (n: number): number => Math.round(n * 100) / 100;
-const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;
+const rnd2 = (n: number): number => Math.round(n * 100) / 100;
+const rnd4 = (n: number): number => Math.round(n * 1e4) / 1e4;
 
-/** The median of a non-empty list of numbers. */
 export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** The q-quantile of a list of numbers, nearest-rank. */
-function quantile(values: number[], q: number): number {
+function pickQ(values: number[], q: number): number {
   const sorted = [...values].sort((a, b) => a - b);
   const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1));
   return sorted[idx]!;
 }
 
-/** Spearman rank correlation of two equal-length series. */
-function spearman(a: number[], b: number[]): number {
+function rankCorr(a: number[], b: number[]): number {
   const ranks = (v: number[]): number[] => {
     const order = v.map((x, i) => [x, i] as const).sort((x, y) => x[0] - y[0]);
     const r = new Array<number>(v.length);
@@ -434,54 +335,43 @@ function spearman(a: number[], b: number[]): number {
   return da > 0 && db > 0 ? num / Math.sqrt(da * db) : 0;
 }
 
-/** A whole day count from `from` to `to`, clamped at zero; null when either date is absent or bad. */
-export function ageDays(asOf: string, listedAt: string | null): number | null {
+export function ageOf(asOf: string, listedAt: string | null): number | null {
   if (listedAt === null) return null;
   const a = Date.parse(`${asOf}T00:00:00Z`);
   const b = Date.parse(`${listedAt}T00:00:00Z`);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
-  return Math.max(0, Math.floor((a - b) / DAY_MS));
+  return Math.max(0, Math.floor((a - b) / DAY_SPAN));
 }
 
-/** Whether a protocol records no token at all. */
-export function isPreToken(p: SnapshotProtocol): boolean {
+export function preToken(p: SnapshotProtocol): boolean {
   return p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
 }
 
-/** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
-const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
-/** The house watchlist name rules: no whole word wrapped, staked or staking. */
-const WRAPPED_WORD = /\b(wrapped|staked|staking)\b/i;
-/** The house watchlist name rules: no name beginning with an exchange's name. */
-const EXCHANGE_PREFIXES = ['Binance', 'Coinbase', 'Kraken', 'Bybit', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'];
+const VER_RE = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
+const WRAP_RE = /\b(wrapped|staked|staking)\b/i;
+const CEX_PREFIXES = ['Binance', 'Coinbase', 'Kraken', 'Bybit', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'];
 
-/**
- * The ledger lane a protocol sits in. Ranked lanes hold the watchlist and every eligible
- * below-floor pre-token protocol; protocols at or above the floor that the house
- * watchlist rule left out are set aside under that rule's name, never silently dropped.
- */
-export function laneOf(p: SnapshotProtocol, watchlist: Set<string>, floorUsd: number): string {
-  if (!isPreToken(p)) return p.mcap_usd !== null && p.mcap_usd > 0 ? 'live_priced' : 'live_unpriced';
+export function laneFor(p: SnapshotProtocol, watchlist: Set<string>, floorUsd: number): string {
+  if (!preToken(p)) return p.mcap_usd !== null && p.mcap_usd > 0 ? 'live_priced' : 'live_unpriced';
   if (watchlist.has(p.slug)) return 'ranked_watchlist';
   if (p.tvl_usd >= floorUsd) return 'setaside_above_floor';
   if (p.category === 'CEX') return 'setaside_cex';
-  if (VERSIONED.test(p.name)) return 'setaside_versioned';
-  if (WRAPPED_WORD.test(p.name)) return 'setaside_wrapped_name';
-  if (EXCHANGE_PREFIXES.some((x) => p.name.startsWith(x))) return 'setaside_exchange_name';
+  if (VER_RE.test(p.name)) return 'setaside_versioned';
+  if (WRAP_RE.test(p.name)) return 'setaside_wrapped_name';
+  if (CEX_PREFIXES.some((x) => p.name.startsWith(x))) return 'setaside_exchange_name';
   return 'ranked_early';
 }
 
-/** Whether the board ranks a protocol: a ranked lane, by the ledger's own rule. */
-export function isRanked(p: SnapshotProtocol, watchlist: Set<string>, floorUsd: number): boolean {
-  const lane = laneOf(p, watchlist, floorUsd);
+export function rankable(p: SnapshotProtocol, watchlist: Set<string>, floorUsd: number): boolean {
+  const lane = laneFor(p, watchlist, floorUsd);
   return lane === 'ranked_watchlist' || lane === 'ranked_early';
 }
 
-interface Features { log_tvl: number; growth_pct: number; log_age: number; log_nch: number; n_chains: number; age: number | null }
+interface Feats { log_tvl: number; growth_pct: number; log_age: number; log_nch: number; n_chains: number; age: number | null }
 
-function features(p: SnapshotProtocol, asOf: string): Features {
-  const age = ageDays(asOf, p.listed_at);
-  const growth = Math.min(MODEL.growth_cap, Math.max(MODEL.growth_floor, finite(p.change_7d, 0)));
+function featOf(p: SnapshotProtocol, asOf: string): Feats {
+  const age = ageOf(asOf, p.listed_at);
+  const growth = Math.min(MODEL.growth_cap, Math.max(MODEL.growth_floor, numOr(p.change_7d, 0)));
   const ageForModel = age ?? MODEL.unknown_age_days;
   return {
     log_tvl: Math.log(Math.max(1, p.tvl_usd)),
@@ -493,12 +383,11 @@ function features(p: SnapshotProtocol, asOf: string): Features {
   };
 }
 
-/** The calibration set: protocols that already carry a token the market prices. */
-export function calibrationRows(snapshot: Snapshot): CalibrationRow[] {
+export function calibRows(snapshot: Snapshot): CalibrationRow[] {
   return snapshot.protocols
-    .filter((p) => !isPreToken(p) && p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0)
+    .filter((p) => !preToken(p) && p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0)
     .map((p) => {
-      const f = features(p, snapshot.as_of);
+      const f = featOf(p, snapshot.as_of);
       return {
         slug: p.slug, category: p.category ?? 'Other', log_tvl: f.log_tvl, growth_pct: f.growth_pct,
         log_age: f.log_age, log_nch: f.log_nch, n_chains: f.n_chains, listed_at: p.listed_at,
@@ -507,8 +396,7 @@ export function calibrationRows(snapshot: Snapshot): CalibrationRow[] {
     });
 }
 
-/** Solve a small dense linear system by Gauss-Jordan with partial pivoting. */
-function solveLinear(aIn: number[][], bIn: number[]): number[] {
+function solveLin(aIn: number[][], bIn: number[]): number[] {
   const k = bIn.length;
   const a = aIn.map((row) => [...row]);
   const b = [...bIn];
@@ -529,8 +417,7 @@ function solveLinear(aIn: number[][], bIn: number[]): number[] {
   return a.map((row, i) => b[i]! / row[i]!);
 }
 
-/** Least squares by the normal equations, with a ridge whisper for stability. */
-function ols(X: number[][], y: number[]): number[] {
+function linFit(X: number[][], y: number[]): number[] {
   const k = X[0]!.length;
   const a: number[][] = Array.from({ length: k }, () => new Array<number>(k).fill(0));
   const b = new Array<number>(k).fill(0);
@@ -541,13 +428,12 @@ function ols(X: number[][], y: number[]): number[] {
     }
   });
   for (let i = 0; i < k; i++) a[i]![i]! += 1e-9;
-  return solveLinear(a, b);
+  return solveLin(a, b);
 }
 
-type TermName = 'log_tvl' | 'growth' | 'log_age' | 'log_nch' | 'noise';
+type TermKey = 'log_tvl' | 'growth' | 'log_age' | 'log_nch' | 'noise';
 
-/** A stable 32-bit hash of a slug, so every split is the same on every run and machine. */
-function hashSlug(slug: string): number {
+function slugHash(slug: string): number {
   let h = 2166136261;
   for (let i = 0; i < slug.length; i++) {
     h ^= slug.charCodeAt(i);
@@ -556,34 +442,29 @@ function hashSlug(slug: string): number {
   return h >>> 0;
 }
 
-function termValue(term: TermName, r: CalibrationRow): number {
+function termAt(term: TermKey, r: CalibrationRow): number {
   switch (term) {
     case 'log_tvl': return r.log_tvl;
     case 'growth': return r.growth_pct;
     case 'log_age': return r.log_age;
     case 'log_nch': return r.log_nch;
-    case 'noise': return (hashSlug(r.slug) % 1000) / 1000;
+    case 'noise': return (slugHash(r.slug) % 1000) / 1000;
   }
 }
 
-interface GenericFit {
+interface GenFit {
   predict: (r: CalibrationRow) => number;
   beta: number[];
   offsets: Record<string, number>;
   shift: number;
 }
 
-/**
- * Fit a candidate value model: OLS on the named terms over the fitting rows (exchange
- * peers excluded when asked), then each category's median residual as its offset, shrunk
- * by n/(n+8) and earned only with 3+ fitted peers, then an optional median shift.
- */
-function fitGeneric(rows: CalibrationRow[], terms: TermName[], opts: { excludeCex: boolean; medianShift: boolean }): GenericFit {
+function genFit(rows: CalibrationRow[], terms: TermKey[], opts: { excludeCex: boolean; medianShift: boolean }): GenFit {
   const fitRows = opts.excludeCex ? rows.filter((r) => r.category !== 'CEX') : rows;
-  const X = fitRows.map((r) => [1, ...terms.map((t) => termValue(t, r))]);
+  const X = fitRows.map((r) => [1, ...terms.map((t) => termAt(t, r))]);
   const y = fitRows.map((r) => r.log_mcap);
-  const beta = ols(X, y);
-  const base = (r: CalibrationRow): number => beta[0]! + terms.reduce((s, t, i) => s + beta[i + 1]! * termValue(t, r), 0);
+  const beta = linFit(X, y);
+  const base = (r: CalibrationRow): number => beta[0]! + terms.reduce((s, t, i) => s + beta[i + 1]! * termAt(t, r), 0);
   const byCategory = new Map<string, number[]>();
   for (const r of fitRows) {
     const list = byCategory.get(r.category) ?? [];
@@ -599,40 +480,37 @@ function fitGeneric(rows: CalibrationRow[], terms: TermName[], opts: { excludeCe
   return { predict: (r) => raw(r) + shift, beta, offsets, shift };
 }
 
-/** The shipped value model: log TVL + chain count, exchange peers out of the fit, median-shifted. */
-const FINAL_TERMS: TermName[] = ['log_tvl', 'log_nch'];
-const FINAL_OPTS = { excludeCex: true, medianShift: true };
+const TERMS_SET: TermKey[] = ['log_tvl', 'log_nch'];
+const OPTS_SET = { excludeCex: true, medianShift: true };
 
-export function fitModel(rows: CalibrationRow[]): FittedModel {
-  const fit = fitGeneric(rows, FINAL_TERMS, FINAL_OPTS);
+export function fitCore(rows: CalibrationRow[]): FittedModel {
+  const fit = genFit(rows, TERMS_SET, OPTS_SET);
   const fitRows = rows.filter((r) => r.category !== 'CEX');
   const counts: Record<string, number> = {};
   for (const r of fitRows) counts[r.category] = (counts[r.category] ?? 0) + 1;
   const residuals = fitRows.map((r) => r.log_mcap - fit.predict(r));
   const offsets: Record<string, number> = {};
-  for (const [c, v] of Object.entries(fit.offsets)) offsets[c] = round4(v);
+  for (const [c, v] of Object.entries(fit.offsets)) offsets[c] = rnd4(v);
   return {
-    intercept: round4(fit.beta[0]!),
-    log_tvl: round4(fit.beta[1]!),
-    log_nch: round4(fit.beta[2]!),
-    median_shift: round4(fit.shift),
+    intercept: rnd4(fit.beta[0]!),
+    log_tvl: rnd4(fit.beta[1]!),
+    log_nch: rnd4(fit.beta[2]!),
+    median_shift: rnd4(fit.shift),
     category_offset: offsets,
     category_n: counts,
     n_fit: fitRows.length,
     n_priced: rows.length,
-    resid_q10: round4(quantile(residuals, 0.1)),
-    resid_q50: round4(quantile(residuals, 0.5)),
-    resid_q90: round4(quantile(residuals, 0.9)),
+    resid_q10: rnd4(pickQ(residuals, 0.1)),
+    resid_q50: rnd4(pickQ(residuals, 0.5)),
+    resid_q90: rnd4(pickQ(residuals, 0.9)),
   };
 }
 
-/** The shipped model's prediction for one feature set, in log space. */
-export function predictLog(fit: FittedModel, category: string | null, f: { log_tvl: number; log_nch: number }): number {
+export function predLog(fit: FittedModel, category: string | null, f: { log_tvl: number; log_nch: number }): number {
   return fit.intercept + fit.median_shift + fit.log_tvl * f.log_tvl + fit.log_nch * f.log_nch + (fit.category_offset[category ?? 'Other'] ?? 0);
 }
 
-/** Score predictions on rows the fit never saw. */
-function scorePredictions(preds: number[], test: CalibrationRow[], lo: number, hi: number): BlindScores {
+function scoreSplit(preds: number[], test: CalibrationRow[], lo: number, hi: number): BlindScores {
   if (test.length === 0) return { med_ape_pct: 0, within_2x_pct: 0, coverage_pct: 0, mult: 0, spearman: 0, test_n: 0 };
   const apes: number[] = [];
   let within = 0;
@@ -645,29 +523,27 @@ function scorePredictions(preds: number[], test: CalibrationRow[], lo: number, h
     if (r.log_mcap >= pred + lo && r.log_mcap <= pred + hi) covered++;
   });
   return {
-    med_ape_pct: round2(median(apes)),
-    within_2x_pct: round2((within / test.length) * 100),
-    coverage_pct: round2((covered / test.length) * 100),
-    mult: round4(Math.exp(median(test.map((r, i) => Math.abs(preds[i]! - r.log_mcap))))),
-    spearman: round4(spearman(preds, test.map((r) => r.log_mcap))),
+    med_ape_pct: rnd2(median(apes)),
+    within_2x_pct: rnd2((within / test.length) * 100),
+    coverage_pct: rnd2((covered / test.length) * 100),
+    mult: rnd4(Math.exp(median(test.map((r, i) => Math.abs(preds[i]! - r.log_mcap))))),
+    spearman: rnd4(rankCorr(preds, test.map((r) => r.log_mcap))),
     test_n: test.length,
   };
 }
 
-/** Round 1 split: within each category, alternate rows by slug hash. */
-function splitHash(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[]] {
+function splitByHash(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[]] {
   const byCat = new Map<string, CalibrationRow[]>();
   for (const r of rows) { const l = byCat.get(r.category) ?? []; l.push(r); byCat.set(r.category, l); }
   const train: CalibrationRow[] = []; const test: CalibrationRow[] = [];
   for (const list of byCat.values()) {
-    const sorted = [...list].sort((a, b) => hashSlug(a.slug) - hashSlug(b.slug) || (a.slug < b.slug ? -1 : 1));
+    const sorted = [...list].sort((a, b) => slugHash(a.slug) - slugHash(b.slug) || (a.slug < b.slug ? -1 : 1));
     sorted.forEach((r, i) => (i % 2 === 0 ? train : test).push(r));
   }
   return [train, test];
 }
 
-/** Round 2 split: within each category, hold out the middle TVL tercile. */
-function splitTercile(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[]] {
+function splitByTercile(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[]] {
   const byCat = new Map<string, CalibrationRow[]>();
   for (const r of rows) { const l = byCat.get(r.category) ?? []; l.push(r); byCat.set(r.category, l); }
   const train: CalibrationRow[] = []; const test: CalibrationRow[] = [];
@@ -681,15 +557,13 @@ function splitTercile(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow
   return [train, test];
 }
 
-/** Temporal walk-forward split: older listings train, newer listings test (dated rows only). */
-function splitTemporal(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[]] {
+function splitByTime(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[]] {
   const dated = rows.filter((r) => r.listed_at !== null).sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : a.listed_at! > b.listed_at! ? 1 : a.slug < b.slug ? -1 : 1));
   const half = Math.floor(dated.length / 2);
   return [dated.slice(0, half), dated.slice(half)];
 }
 
-/** A small seeded PRNG (mulberry32) so the repeated splits are identical on every run. */
-function mulberry32(seed: number): () => number {
+function prng32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -700,9 +574,8 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** One seeded within-category half split for the repeated-split summary. */
-function splitSeeded(rows: CalibrationRow[], seed: number): [CalibrationRow[], CalibrationRow[]] {
-  const rng = mulberry32(seed);
+function splitBySeed(rows: CalibrationRow[], seed: number): [CalibrationRow[], CalibrationRow[]] {
+  const rng = prng32(seed);
   const byCat = new Map<string, CalibrationRow[]>();
   for (const r of rows) { const l = byCat.get(r.category) ?? []; l.push(r); byCat.set(r.category, l); }
   const train: CalibrationRow[] = []; const test: CalibrationRow[] = [];
@@ -717,67 +590,59 @@ function splitSeeded(rows: CalibrationRow[], seed: number): [CalibrationRow[], C
   return [train, test];
 }
 
-/**
- * The cross-conformal range for a training set: 10th/90th percentiles of pooled
- * out-of-fold residuals — five slug-hash folds plus a temporal fold (older 60% of dated
- * rows fit, newer 40% scored) — so the range prices in both split noise and time drift.
- */
-function conformalInterval(trainRows: CalibrationRow[]): { lo: number; hi: number } {
+function conformalQ(trainRows: CalibrationRow[]): { lo: number; hi: number } {
   const fitRows = trainRows.filter((r) => r.category !== 'CEX');
   const residuals: number[] = [];
   for (let fold = 0; fold < 5; fold++) {
-    const innerTrain = fitRows.filter((r) => hashSlug(r.slug) % 5 !== fold);
-    const innerTest = fitRows.filter((r) => hashSlug(r.slug) % 5 === fold);
+    const innerTrain = fitRows.filter((r) => slugHash(r.slug) % 5 !== fold);
+    const innerTest = fitRows.filter((r) => slugHash(r.slug) % 5 === fold);
     if (innerTest.length === 0 || innerTrain.length === 0) continue;
-    const fit = fitGeneric(innerTrain, FINAL_TERMS, FINAL_OPTS);
+    const fit = genFit(innerTrain, TERMS_SET, OPTS_SET);
     for (const r of innerTest) residuals.push(r.log_mcap - fit.predict(r));
   }
   const dated = fitRows.filter((r) => r.listed_at !== null).sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : 1));
   const cut = Math.floor(dated.length * 0.6);
   if (cut > 0 && cut < dated.length) {
-    const fit = fitGeneric(dated.slice(0, cut), FINAL_TERMS, FINAL_OPTS);
+    const fit = genFit(dated.slice(0, cut), TERMS_SET, OPTS_SET);
     for (const r of dated.slice(cut)) residuals.push(r.log_mcap - fit.predict(r));
   }
-  return { lo: round4(quantile(residuals, 0.1)), hi: round4(quantile(residuals, 0.9)) };
+  return { lo: rnd4(pickQ(residuals, 0.1)), hi: rnd4(pickQ(residuals, 0.9)) };
 }
 
-/** Blind scores for a candidate spec on the three named splits plus leave-one-out. */
-function blindEval(rows: CalibrationRow[], terms: TermName[], opts: { excludeCex: boolean; medianShift: boolean }): { r1: BlindScores; r2: BlindScores; temp: BlindScores; loo: BlindScores; rep: { med: number; within: number } } {
+function evalBlind(rows: CalibrationRow[], terms: TermKey[], opts: { excludeCex: boolean; medianShift: boolean }): { r1: BlindScores; r2: BlindScores; temp: BlindScores; loo: BlindScores; rep: { med: number; within: number } } {
   const evalSplit = (split: [CalibrationRow[], CalibrationRow[]]): BlindScores => {
-    const fit = fitGeneric(split[0], terms, opts);
-    return scorePredictions(split[1].map((r) => fit.predict(r)), split[1], -1e9, 1e9);
+    const fit = genFit(split[0], terms, opts);
+    return scoreSplit(split[1].map((r) => fit.predict(r)), split[1], -1e9, 1e9);
   };
-  const r1 = evalSplit(splitHash(rows));
-  const r2 = evalSplit(splitTercile(rows));
-  const temp = evalSplit(splitTemporal(rows));
-  const looPreds = rows.map((r, i) => fitGeneric(rows.filter((_, j) => j !== i), terms, opts).predict(r));
-  const loo = scorePredictions(looPreds, rows, -1e9, 1e9);
+  const r1 = evalSplit(splitByHash(rows));
+  const r2 = evalSplit(splitByTercile(rows));
+  const temp = evalSplit(splitByTime(rows));
+  const looPreds = rows.map((r, i) => genFit(rows.filter((_, j) => j !== i), terms, opts).predict(r));
+  const loo = scoreSplit(looPreds, rows, -1e9, 1e9);
   const meds: number[] = []; const withins: number[] = [];
   for (let s = 0; s < 20; s++) {
-    const sc = evalSplit(splitSeeded(rows, 1000 + s));
+    const sc = evalSplit(splitBySeed(rows, 1000 + s));
     meds.push(sc.med_ape_pct); withins.push(sc.within_2x_pct);
   }
-  return { r1, r2, temp, loo, rep: { med: round2(meds.reduce((a, b) => a + b, 0) / meds.length), within: round2(withins.reduce((a, b) => a + b, 0) / withins.length) } };
+  return { r1, r2, temp, loo, rep: { med: rnd2(meds.reduce((a, b) => a + b, 0) / meds.length), within: rnd2(withins.reduce((a, b) => a + b, 0) / withins.length) } };
 }
 
-/** The flat-multiple benchmark: every protocol priced at the training median mcap/TVL. */
-function flatEval(rows: CalibrationRow[]): { r1: BlindScores; r2: BlindScores; loo: BlindScores } {
+function evalFlat(rows: CalibrationRow[]): { r1: BlindScores; r2: BlindScores; loo: BlindScores } {
   const flatPred = (train: CalibrationRow[], test: CalibrationRow[]): number[] => {
     const med = median(train.map((r) => Math.exp(r.log_mcap - r.log_tvl)));
     return test.map((r) => r.log_tvl + Math.log(med));
   };
-  const [tr1, te1] = splitHash(rows);
-  const [tr2, te2] = splitTercile(rows);
+  const [tr1, te1] = splitByHash(rows);
+  const [tr2, te2] = splitByTercile(rows);
   const looPreds = rows.map((r, i) => flatPred(rows.filter((_, j) => j !== i), [r])[0]!);
   return {
-    r1: scorePredictions(flatPred(tr1, te1), te1, -1e9, 1e9),
-    r2: scorePredictions(flatPred(tr2, te2), te2, -1e9, 1e9),
-    loo: scorePredictions(looPreds, rows, -1e9, 1e9),
+    r1: scoreSplit(flatPred(tr1, te1), te1, -1e9, 1e9),
+    r2: scoreSplit(flatPred(tr2, te2), te2, -1e9, 1e9),
+    loo: scoreSplit(looPreds, rows, -1e9, 1e9),
   };
 }
 
-/** TVL bands for the peer cohorts: the same edges for every protocol, stated on the dashboard. */
-const TVL_BANDS: [number, number][] = [
+const TVL_EDGES: [number, number][] = [
   [0, 10_000_000],
   [10_000_000, 50_000_000],
   [50_000_000, 250_000_000],
@@ -785,32 +650,31 @@ const TVL_BANDS: [number, number][] = [
   [1_000_000_000, Number.POSITIVE_INFINITY],
 ];
 
-function bandIndex(tvl: number): number {
-  for (let i = 0; i < TVL_BANDS.length; i++) if (tvl >= TVL_BANDS[i]![0] && tvl < TVL_BANDS[i]![1]) return i;
-  return TVL_BANDS.length - 1;
+function bandIdx(tvl: number): number {
+  for (let i = 0; i < TVL_EDGES.length; i++) if (tvl >= TVL_EDGES[i]![0] && tvl < TVL_EDGES[i]![1]) return i;
+  return TVL_EDGES.length - 1;
 }
 
-interface OddsRow { slug: string; category: string; tvl: number; log_tvl: number; growth: number; log_age: number; log_nch: number; listed_at: string | null; has_token: number }
+interface OddsFeat { slug: string; category: string; tvl: number; log_tvl: number; growth: number; log_age: number; log_nch: number; listed_at: string | null; has_token: number }
 
-function oddsRows(snapshot: Snapshot): OddsRow[] {
+function oddsFeats(snapshot: Snapshot): OddsFeat[] {
   return snapshot.protocols.map((p) => {
-    const f = features(p, snapshot.as_of);
+    const f = featOf(p, snapshot.as_of);
     return {
       slug: p.slug, category: p.category ?? 'Other', tvl: p.tvl_usd, log_tvl: f.log_tvl,
       growth: f.growth_pct, log_age: f.log_age, log_nch: f.log_nch, listed_at: p.listed_at,
-      has_token: isPreToken(p) ? 0 : 1,
+      has_token: preToken(p) ? 0 : 1,
     };
   });
 }
 
-/** The peer-share propensity v4 used: token-bearing share of category+band peers, shrunk to global. */
-function peerShare(train: OddsRow[], test: OddsRow[]): { p: number; peers: number; cohort: LaunchOdds['cohort'] }[] {
+function cohortShare(train: OddsFeat[], test: OddsFeat[]): { p: number; peers: number; cohort: LaunchOdds['cohort'] }[] {
   const globalShare = train.reduce((s, r) => s + r.has_token, 0) / Math.max(1, train.length);
   return test.map((t) => {
-    const band = bandIndex(t.tvl);
-    let cohort = train.filter((q) => q.category === t.category && bandIndex(q.tvl) === band);
+    const band = bandIdx(t.tvl);
+    let cohort = train.filter((q) => q.category === t.category && bandIdx(q.tvl) === band);
     let kind: LaunchOdds['cohort'] = 'category+band';
-    if (cohort.length < 12) { cohort = train.filter((q) => bandIndex(q.tvl) === band); kind = 'band'; }
+    if (cohort.length < 12) { cohort = train.filter((q) => bandIdx(q.tvl) === band); kind = 'band'; }
     if (cohort.length < 12) { cohort = train; kind = 'all'; }
     const share = cohort.reduce((s, r) => s + r.has_token, 0) / Math.max(1, cohort.length);
     const w = cohort.length / (cohort.length + 20);
@@ -818,15 +682,10 @@ function peerShare(train: OddsRow[], test: OddsRow[]): { p: number; peers: numbe
   });
 }
 
-interface LogisticFit { predict: (r: OddsRow) => number; coefficients: Record<string, number> }
+interface LogitFit { predict: (r: OddsFeat) => number; coefficients: Record<string, number> }
 
-/**
- * Ridge-penalised logistic regression by Newton iterations on standardised features:
- * log TVL, growth, log age, chain count, plus a dummy per large category. The penalty
- * (lambda 10 on slopes) was chosen on blind Brier score; the validation record shows it.
- */
-function fitLogistic(train: OddsRow[], dummyCats: string[]): LogisticFit {
-  const baseFeats = (r: OddsRow): number[] => [r.log_tvl, r.growth, r.log_age, r.log_nch, ...dummyCats.map((c) => (r.category === c ? 1 : 0))];
+function fitLogit(train: OddsFeat[], dummyCats: string[]): LogitFit {
+  const baseFeats = (r: OddsFeat): number[] => [r.log_tvl, r.growth, r.log_age, r.log_nch, ...dummyCats.map((c) => (r.category === c ? 1 : 0))];
   const X = train.map(baseFeats);
   const y = train.map((r) => r.has_token);
   const k = X[0]!.length;
@@ -851,13 +710,13 @@ function fitLogistic(train: OddsRow[], dummyCats: string[]): LogisticFit {
     });
     for (let a = 1; a <= k; a++) { g[a]! -= lam * beta[a]!; H[a]![a]! += lam; }
     H[0]![0]! += 1e-9;
-    const step = solveLinear(H, g);
+    const step = solveLin(H, g);
     beta = beta.map((b, i) => b + step[i]!);
     if (Math.max(...step.map((s) => Math.abs(s))) < 1e-8) break;
   }
   const names = ['log_tvl', 'growth', 'log_age', 'log_nch', ...dummyCats.map((c) => `cat:${c}`)];
-  const coefficients: Record<string, number> = { intercept: round4(beta[0]!) };
-  names.forEach((n, i) => { coefficients[n] = round4(beta[i + 1]!); });
+  const coefficients: Record<string, number> = { intercept: rnd4(beta[0]!) };
+  names.forEach((n, i) => { coefficients[n] = rnd4(beta[i + 1]!); });
   return {
     coefficients,
     predict: (r) => {
@@ -867,8 +726,7 @@ function fitLogistic(train: OddsRow[], dummyCats: string[]): LogisticFit {
   };
 }
 
-/** Brier score and AUC of a propensity reading against realised token-bearing status. */
-function oddsScores(p: number[], y: number[]): { brier: number; auc: number } {
+function scoreLogit(p: number[], y: number[]): { brier: number; auc: number } {
   const brier = p.reduce((s, v, i) => s + (v - y[i]!) ** 2, 0) / p.length;
   const order = p.map((v, i) => [v, i] as const).sort((a, b) => a[0] - b[0]);
   const ranks = new Array<number>(p.length);
@@ -877,118 +735,114 @@ function oddsScores(p: number[], y: number[]): { brier: number; auc: number } {
   const neg = y.length - pos;
   const rankSumPos = ranks.reduce((s, r, i) => s + (y[i] === 1 ? r : 0), 0);
   const auc = pos > 0 && neg > 0 ? (rankSumPos - (pos * (pos + 1)) / 2) / (pos * neg) : 0;
-  return { brier: round4(brier), auc: round4(auc) };
+  return { brier: rnd4(brier), auc: rnd4(auc) };
 }
 
-/** Categories earning a logistic dummy: at least 15 protocols in the snapshot. */
-function dummyCategories(snapshot: Snapshot): string[] {
+function catDummies(snapshot: Snapshot): string[] {
   const counts = new Map<string, number>();
   for (const p of snapshot.protocols) counts.set(p.category ?? 'Other', (counts.get(p.category ?? 'Other') ?? 0) + 1);
   return [...counts.entries()].filter(([, n]) => n >= 15).map(([c]) => c).sort();
 }
 
-/** Blind odds validation: peer-share against logistic on hash-half, temporal and repeated splits. */
-function validateOdds(snapshot: Snapshot, calibration: CalibrationRow[]): OddsValidation {
-  const all = oddsRows(snapshot);
-  const cats = dummyCategories(snapshot);
-  const trainHash = all.filter((r) => hashSlug(r.slug) % 2 === 0);
-  const testHash = all.filter((r) => hashSlug(r.slug) % 2 === 1);
+function checkOdds(snapshot: Snapshot, calibration: CalibrationRow[]): OddsValidation {
+  const all = oddsFeats(snapshot);
+  const cats = catDummies(snapshot);
+  const trainHash = all.filter((r) => slugHash(r.slug) % 2 === 0);
+  const testHash = all.filter((r) => slugHash(r.slug) % 2 === 1);
   const yHash = testHash.map((r) => r.has_token);
-  const peerHash = oddsScores(peerShare(trainHash, testHash).map((x) => x.p), yHash);
-  const logiHashFit = fitLogistic(trainHash, cats);
-  const logiHash = oddsScores(testHash.map((r) => logiHashFit.predict(r)), yHash);
+  const peerHash = scoreLogit(cohortShare(trainHash, testHash).map((x) => x.p), yHash);
+  const logiHashFit = fitLogit(trainHash, cats);
+  const logiHash = scoreLogit(testHash.map((r) => logiHashFit.predict(r)), yHash);
   const baseShare = trainHash.reduce((s, r) => s + r.has_token, 0) / trainHash.length;
-  const baseBrier = round4(yHash.reduce((s, v) => s + (baseShare - v) ** 2, 0) / yHash.length);
+  const baseBrier = rnd4(yHash.reduce((s, v) => s + (baseShare - v) ** 2, 0) / yHash.length);
 
   const dated = all.filter((r) => r.listed_at !== null).sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : 1));
   const half = Math.floor(dated.length / 2);
   const trainTemp = [...dated.slice(0, half), ...all.filter((r) => r.listed_at === null)];
   const testTemp = dated.slice(half);
   const yTemp = testTemp.map((r) => r.has_token);
-  const peerTemp = oddsScores(peerShare(trainTemp, testTemp).map((x) => x.p), yTemp);
-  const logiTemp = oddsScores(testTemp.map((r) => fitLogistic(trainTemp, cats).predict(r)), yTemp);
+  const peerTemp = scoreLogit(cohortShare(trainTemp, testTemp).map((x) => x.p), yTemp);
+  const logiTemp = scoreLogit(testTemp.map((r) => fitLogit(trainTemp, cats).predict(r)), yTemp);
 
   let peerRep = 0; let logiRep = 0;
   for (let s = 0; s < 10; s++) {
-    const rng = mulberry32(50 + s);
+    const rng = prng32(50 + s);
     const idx = all.map((_, i) => i);
     for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [idx[i], idx[j]] = [idx[j]!, idx[i]!]; }
     const tr = idx.slice(0, Math.floor(idx.length / 2)).map((i) => all[i]!);
     const te = idx.slice(Math.floor(idx.length / 2)).map((i) => all[i]!);
     const y = te.map((r) => r.has_token);
-    peerRep += oddsScores(peerShare(tr, te).map((x) => x.p), y).brier;
-    logiRep += oddsScores(te.map((r) => fitLogistic(tr, cats).predict(r)), y).brier;
+    peerRep += scoreLogit(cohortShare(tr, te).map((x) => x.p), y).brier;
+    logiRep += scoreLogit(te.map((r) => fitLogit(tr, cats).predict(r)), y).brier;
   }
 
-  // Ranking test: on blind priced peers, does multiplying value by odds rank better?
-  const [trR, teR] = splitHash(calibration);
-  const valueFit = fitGeneric(trR, FINAL_TERMS, FINAL_OPTS);
+  const [trR, teR] = splitByHash(calibration);
+  const valueFit = genFit(trR, TERMS_SET, OPTS_SET);
   const valuePreds = teR.map((r) => valueFit.predict(r));
   const teSlugs = new Set(teR.map((r) => r.slug));
-  const oddsFit = fitLogistic(all.filter((r) => !teSlugs.has(r.slug)), cats);
+  const oddsFit = fitLogit(all.filter((r) => !teSlugs.has(r.slug)), cats);
   const bySlugOdds = new Map(all.map((r) => [r.slug, r]));
   const oddsPreds = teR.map((r) => oddsFit.predict(bySlugOdds.get(r.slug)!));
   const yMcap = teR.map((r) => r.log_mcap);
   const ranking = {
-    value_only_spearman: round4(spearman(valuePreds, yMcap)),
-    value_x_odds_spearman: round4(spearman(valuePreds.map((v, i) => v + Math.log(Math.max(1e-4, oddsPreds[i]!))), yMcap)),
+    value_only_spearman: rnd4(rankCorr(valuePreds, yMcap)),
+    value_x_odds_spearman: rnd4(rankCorr(valuePreds.map((v, i) => v + Math.log(Math.max(1e-4, oddsPreds[i]!))), yMcap)),
   };
 
   return {
     hash_half: { peer_brier: peerHash.brier, logistic_brier: logiHash.brier, base_brier: baseBrier, peer_auc: peerHash.auc, logistic_auc: logiHash.auc, test_n: testHash.length },
     temporal: { peer_brier: peerTemp.brier, logistic_brier: logiTemp.brier, test_n: testTemp.length },
-    rep10_brier: { peer: round4(peerRep / 10), logistic: round4(logiRep / 10) },
+    rep10_brier: { peer: rnd4(peerRep / 10), logistic: rnd4(logiRep / 10) },
     ranking,
-    coefficients: fitLogistic(all, cats).coefficients,
+    coefficients: fitLogit(all, cats).coefficients,
   };
 }
 
-/** The full validation: shipped fit, three blind rounds with conformal ranges, LOO, repeats, ablations. */
-export function validateModel(calibration: CalibrationRow[], snapshot: Snapshot): Validation {
-  const fit = fitModel(calibration);
+export function validateFit(calibration: CalibrationRow[], snapshot: Snapshot): Validation {
+  const fit = fitCore(calibration);
   const rounds: HoldoutRound[] = [];
   const named: { split: string; parts: [CalibrationRow[], CalibrationRow[]] }[] = [
-    { split: 'slug hash within category, alternating', parts: splitHash(calibration) },
-    { split: 'middle TVL tercile within category held out', parts: splitTercile(calibration) },
-    { split: 'temporal walk-forward: older listings train, newer test', parts: splitTemporal(calibration) },
+    { split: 'slug hash within category, alternating', parts: splitByHash(calibration) },
+    { split: 'middle TVL tercile within category held out', parts: splitByTercile(calibration) },
+    { split: 'temporal walk-forward: older listings train, newer test', parts: splitByTime(calibration) },
   ];
   named.forEach(({ split, parts }, i) => {
     const [train, test] = parts;
-    const generic = fitGeneric(train, FINAL_TERMS, FINAL_OPTS);
-    const interval = conformalInterval(train);
-    const scores = scorePredictions(test.map((r) => generic.predict(r)), test, interval.lo, interval.hi);
+    const generic = genFit(train, TERMS_SET, OPTS_SET);
+    const interval = conformalQ(train);
+    const scores = scoreSplit(test.map((r) => generic.predict(r)), test, interval.lo, interval.hi);
     rounds.push({ round: i + 1, split, train_n: train.length, interval_lo: interval.lo, interval_hi: interval.hi, ...scores });
   });
 
-  const looPreds = calibration.map((r, i) => fitGeneric(calibration.filter((_, j) => j !== i), FINAL_TERMS, FINAL_OPTS).predict(r));
-  const fullInterval = conformalInterval(calibration);
-  const loo = scorePredictions(looPreds, calibration, fullInterval.lo, fullInterval.hi);
+  const looPreds = calibration.map((r, i) => genFit(calibration.filter((_, j) => j !== i), TERMS_SET, OPTS_SET).predict(r));
+  const fullInterval = conformalQ(calibration);
+  const loo = scoreSplit(looPreds, calibration, fullInterval.lo, fullInterval.hi);
 
   const repScores: BlindScores[] = [];
   for (let s = 0; s < 20; s++) {
-    const [train, test] = splitSeeded(calibration, 1000 + s);
-    const generic = fitGeneric(train, FINAL_TERMS, FINAL_OPTS);
-    repScores.push(scorePredictions(test.map((r) => generic.predict(r)), test, -1e9, 1e9));
+    const [train, test] = splitBySeed(calibration, 1000 + s);
+    const generic = genFit(train, TERMS_SET, OPTS_SET);
+    repScores.push(scoreSplit(test.map((r) => generic.predict(r)), test, -1e9, 1e9));
   }
   const rep20 = {
-    med_ape_pct: round2(repScores.reduce((s, x) => s + x.med_ape_pct, 0) / repScores.length),
-    within_2x_pct: round2(repScores.reduce((s, x) => s + x.within_2x_pct, 0) / repScores.length),
-    mult: round4(repScores.reduce((s, x) => s + x.mult, 0) / repScores.length),
-    spearman: round4(repScores.reduce((s, x) => s + x.spearman, 0) / repScores.length),
+    med_ape_pct: rnd2(repScores.reduce((s, x) => s + x.med_ape_pct, 0) / repScores.length),
+    within_2x_pct: rnd2(repScores.reduce((s, x) => s + x.within_2x_pct, 0) / repScores.length),
+    mult: rnd4(repScores.reduce((s, x) => s + x.mult, 0) / repScores.length),
+    spearman: rnd4(repScores.reduce((s, x) => s + x.spearman, 0) / repScores.length),
     splits: repScores.length,
   };
 
-  const ablationSpecs: { name: string; verdict: AblationRow['verdict']; terms: TermName[]; opts: { excludeCex: boolean; medianShift: boolean }; note: string }[] = [
-    { name: 'shipped: log TVL + chain count, CEX out, median shift', verdict: 'kept', terms: FINAL_TERMS, opts: FINAL_OPTS, note: 'best or tied on every blind protocol' },
+  const ablationSpecs: { name: string; verdict: AblationRow['verdict']; terms: TermKey[]; opts: { excludeCex: boolean; medianShift: boolean }; note: string }[] = [
+    { name: 'shipped: log TVL + chain count, CEX out, median shift', verdict: 'kept', terms: TERMS_SET, opts: OPTS_SET, note: 'best or tied on every blind protocol' },
     { name: 'v4 terms: log TVL + growth + log age, all peers', verdict: 'dropped', terms: ['log_tvl', 'growth', 'log_age'], opts: { excludeCex: false, medianShift: false }, note: 'the previous entry; growth and age terms fail blind' },
-    { name: 'shipped + growth term', verdict: 'dropped', terms: ['log_tvl', 'log_nch', 'growth'], opts: FINAL_OPTS, note: 'growth flatters round 1 alone, worsens repeats and LOO median error' },
-    { name: 'shipped + log age term', verdict: 'dropped', terms: ['log_tvl', 'log_nch', 'log_age'], opts: FINAL_OPTS, note: 'age worsens repeats and LOO; it earns its place in odds instead' },
-    { name: 'shipped, exchange peers kept in fit', verdict: 'dropped', terms: FINAL_TERMS, opts: { excludeCex: false, medianShift: true }, note: 'exchange peers worsen repeats and LOO; the board never ranks them' },
-    { name: 'shipped, no median shift', verdict: 'dropped', terms: FINAL_TERMS, opts: { excludeCex: true, medianShift: false }, note: 'the shift trades median error for factor-of-two share: rounds 1-2 within-2x and LOO median error improve with it' },
-    { name: 'shipped + placebo noise term', verdict: 'dropped', terms: ['log_tvl', 'log_nch', 'noise'], opts: FINAL_OPTS, note: 'noise wins rounds 1-2 and ties the repeats but loses leave-one-out on both metrics; no term is kept without the LOO leg' },
+    { name: 'shipped + growth term', verdict: 'dropped', terms: ['log_tvl', 'log_nch', 'growth'], opts: OPTS_SET, note: 'growth flatters round 1 alone, worsens repeats and LOO median error' },
+    { name: 'shipped + log age term', verdict: 'dropped', terms: ['log_tvl', 'log_nch', 'log_age'], opts: OPTS_SET, note: 'age worsens repeats and LOO; it earns its place in odds instead' },
+    { name: 'shipped, exchange peers kept in fit', verdict: 'dropped', terms: TERMS_SET, opts: { excludeCex: false, medianShift: true }, note: 'exchange peers worsen repeats and LOO; the board never ranks them' },
+    { name: 'shipped, no median shift', verdict: 'dropped', terms: TERMS_SET, opts: { excludeCex: true, medianShift: false }, note: 'the shift trades median error for factor-of-two share: rounds 1-2 within-2x and LOO median error improve with it' },
+    { name: 'shipped + placebo noise term', verdict: 'dropped', terms: ['log_tvl', 'log_nch', 'noise'], opts: OPTS_SET, note: 'noise wins rounds 1-2 and ties the repeats but loses leave-one-out on both metrics; no term is kept without the LOO leg' },
   ];
   const ablations: AblationRow[] = ablationSpecs.map((spec) => {
-    const ev = blindEval(calibration, spec.terms, spec.opts);
+    const ev = evalBlind(calibration, spec.terms, spec.opts);
     return {
       name: spec.name, verdict: spec.verdict,
       r1_med_ape_pct: ev.r1.med_ape_pct, r1_within_2x_pct: ev.r1.within_2x_pct,
@@ -1008,160 +862,44 @@ export function validateModel(calibration: CalibrationRow[], snapshot: Snapshot)
     interval_lo_log: fullInterval.lo,
     interval_hi_log: fullInterval.hi,
     ablations,
-    flat_benchmark: flatEval(calibration),
-    odds: validateOdds(snapshot, calibration),
+    flat_benchmark: evalFlat(calibration),
+    odds: checkOdds(snapshot, calibration),
   };
 }
 
-/** How much capital one farm position needs, from the protocol's own TVL. */
-function capitalFor(p: SnapshotProtocol): number {
-  if (p.tvl_usd >= 5_000_000_000) return 250;
-  if (p.tvl_usd >= 1_000_000_000) return 150;
-  if (p.tvl_usd >= 100_000_000) return 100;
-  return 50;
-}
 
-/** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
-function holdDaysFor(age: number | null): number {
-  if (age === null) return 30;
-  if (age < 180) return 60;
-  if (age < 365) return 45;
-  return 30;
-}
-
-/** One chain's typical gas for a setup transaction, in dollars: a stated table. */
-function gasForChain(chain: string): number {
-  const c = chain.toLowerCase();
-  if (c.includes('ethereum')) return 8;
-  if (c.includes('bsc') || c.includes('bnb')) return 1;
-  if (c.includes('solana')) return 0.1;
-  if (c.includes('bitcoin')) return 3;
-  return 0.5;
-}
-
-/**
- * A farm plan's economics: the full cost stack (setup gas on the protocol's own first
- * chain, weekly gas across the hold, opportunity cost at the stated yearly rate, one
- * exit) against expected value, ending in net dollars, net per hands-on hour and the
- * launch share at which the plan breaks even.
- */
-export function farmEconomics(p: SnapshotProtocol, age: number | null, implied: number, odds: LaunchOdds): FarmEconomics {
-  const capital = capitalFor(p);
-  const hold = holdDaysFor(age);
-  const chain = p.chains.length > 0 ? p.chains[0]! : 'its main chain';
-  const gas = gasForChain(chain);
-  const setup = round2(gas * 2);
-  const weekly = round2(gas * Math.ceil(hold / 7));
-  const opportunity = round2(capital * (MODEL.opportunity_cost_pct_year / 100) * (hold / 365));
-  const exit = round2(gas);
-  const total = round2(setup + weekly + opportunity + exit);
-  const weeks = Math.ceil(hold / 7);
-  const hours = round2(0.5 + weeks * (10 / 60) + 0.5);
-  const expected = Math.round(implied * odds.propensity * (MODEL.farmer_share_pct / 100));
-  const net = expected - total;
-  const cover = total > 0 ? Math.round((expected / total) * 10) / 10 : 0;
-  const breakeven = implied * odds.propensity > 0 ? Math.round((total / (implied * odds.propensity)) * 100 * 1e6) / 1e6 : 0;
-  const verdict =
-    cover >= 10
-      ? `Farm it: expected value covers the full cost stack about ${cover}x over.`
-      : cover >= 3
-        ? `Farm it small: expected value covers costs about ${cover}x; keep the position at the stated size.`
-        : cover >= 1
-          ? `Marginal: expected value roughly covers costs (${cover}x); farm only if the wallet is already active on this chain.`
-          : `Skip on economics: expected value covers only ${cover}x of the cost stack; watch it instead.`;
-  return {
-    capital_usd: capital, setup_gas_usd: setup, weekly_gas_usd: weekly, hold_days: hold,
-    opportunity_usd: opportunity, exit_usd: exit, total_cost_usd: total, hours,
-    expected_value_usd: expected, net_usd: Math.round(net),
-    net_per_hour_usd: Math.round(net / Math.max(hours, 0.1)),
-    breakeven_share_pct: breakeven, cover_x: cover, verdict,
-  };
-}
-
-/** The category's one action, in the words a farmer can follow. */
-function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
-  const c = (p.category ?? '').toLowerCase();
-  const name = p.name;
-  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open.`;
-  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm') || c.includes('farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
-  if (c.includes('bridge')) return `Bridge $${capital} of USDC to ${chain} through ${name} and use the bridged funds in its app.`;
-  if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt.`;
-  if (c.includes('perpetual') || c.includes('derivative')) return `Deposit $${capital} of USDC as margin on ${name} and open one small hedge.`;
-  if (c.includes('prediction')) return `Fund $${capital} and place one market position on ${name}.`;
-  if (c.includes('curator') || c.includes('allocator')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares.`;
-  if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain}.`;
-  if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
-  if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy.`;
-  return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
-}
-
-interface FarmStep { day: string; text: string; cost: string; time: string; tx: string }
-
-/** A step as one string: day, action, cost, time and transaction count, within 20..600 chars. */
-export function stepText(step: FarmStep): string {
-  let s = `${step.day}: ${step.text} Cost: ${step.cost}. Time: ${step.time}. Transactions: ${step.tx}.`;
-  if (s.length > 600) s = `${s.slice(0, 596)}...`;
-  if (s.length < 20) s = `${s} Hold the position and check the protocol's own page.`;
-  return s;
-}
-
-/**
- * A protocol's farm plan: nine dated steps derived from its own record and economics,
- * ending in the costed verdict with net dollars per hour and the break-even share.
- */
-export function farmSteps(p: SnapshotProtocol, age: number | null, econ: FarmEconomics): FarmStep[] {
-  const chain = p.chains.length > 0 ? p.chains[0]! : 'its main chain';
-  const capital = econ.capital_usd;
-  const hold = econ.hold_days;
-  const weeks = Math.ceil(hold / 7);
-  const mid = Math.floor(hold / 2);
-  return [
-    { day: 'Day 0', text: `Use a fresh wallet holding only the funds you plan to farm; keep its seed phrase offline and fund it on ${chain}.`, cost: 'under $3 of gas', time: '5 minutes', tx: '1 funding transfer' },
-    { day: 'Day 0', text: actionFor(p, capital, chain), cost: `$${capital} of capital and about $${econ.setup_gas_usd} of gas`, time: '15 minutes to set up', tx: '2 (approve, deposit)' },
-    { day: 'Day 1', text: `Reopen ${p.name} and confirm the position shows in its app; screenshot the position and log the wallet, date and amounts.`, cost: 'no fee to check', time: '5 minutes', tx: '0' },
-    { day: 'Days 7-' + hold, text: `Make one qualifying action each week (${weeks} in all), such as a deposit, a borrow, a swap or a vote, varying the day and size a little.`, cost: `about $${econ.weekly_gas_usd} of gas across the whole hold`, time: '10 minutes a week', tx: `${weeks} (one a week)` },
-    { day: `Day ${mid}`, text: `Mid-hold check: confirm the position is still counted, top it back up to $${capital} if yields or fees moved it, and read ${p.name}'s own points or rewards page.`, cost: 'about one weekly gas fee', time: '10 minutes', tx: '1 if a top-up is needed' },
-    { day: `Day ${hold}`, text: `Hold until day ${hold} so the activity lands in more than one snapshot window; do not withdraw early for a rumoured date.`, cost: `the $${capital} stays in place, about $${econ.opportunity_usd} of opportunity cost at ${MODEL.opportunity_cost_pct_year}% a year`, time: `${hold} days`, tx: '0' },
-    { day: `Day ${hold}+`, text: `Before withdrawing, open ${p.name}'s own points or rewards page and claim only from the link it publishes; never pay to claim.`, cost: 'no fee to check', time: '10 minutes', tx: '1 claim if eligible' },
-    { day: `Day ${hold}+`, text: `Exit in one transaction back to the funding wallet and record the final balance against the $${capital} start.`, cost: `about $${econ.exit_usd} of gas`, time: '5 minutes', tx: '1 withdrawal' },
-    { day: 'Verdict', text: `${econ.verdict} Net $${econ.net_usd.toLocaleString('en-US')} over about ${econ.hours} hands-on hours ($${econ.net_per_hour_usd.toLocaleString('en-US')}/hour): $${econ.total_cost_usd} of costs (setup $${econ.setup_gas_usd}, weekly gas $${econ.weekly_gas_usd}, opportunity $${econ.opportunity_usd}, exit $${econ.exit_usd}) against $${econ.expected_value_usd.toLocaleString('en-US')} expected for one qualifying wallet (stated ${MODEL.farmer_share_pct}% launch share, weighted by launch odds); the plan breaks even at a ${econ.breakeven_share_pct}% share. Log every transaction so the position can be repeated or unwound.`, cost: `$${econ.total_cost_usd} all-in`, time: '5 minutes to log', tx: '0' },
-  ];
-}
-
-/** The five nearest priced peers by log TVL, same category first: the detail view's comps. */
-function compsFor(p: SnapshotProtocol, snapshot: Snapshot): CompPeer[] {
-  const priced = snapshot.protocols.filter((q) => !isPreToken(q) && q.mcap_usd !== null && q.mcap_usd > 0 && q.tvl_usd > 0);
+function compsNear(p: SnapshotProtocol, snapshot: Snapshot): CompPeer[] {
+  const priced = snapshot.protocols.filter((q) => !preToken(q) && q.mcap_usd !== null && q.mcap_usd > 0 && q.tvl_usd > 0);
   const target = Math.log(Math.max(1, p.tvl_usd));
   const dist = (q: SnapshotProtocol): number => Math.abs(Math.log(Math.max(1, q.tvl_usd)) - target);
   const sameCat = priced.filter((q) => (q.category ?? 'Other') === (p.category ?? 'Other')).sort((a, b) => dist(a) - dist(b));
   const pool = sameCat.length >= 5 ? sameCat : [...priced].sort((a, b) => dist(a) - dist(b));
   return pool.slice(0, 5).map((q) => ({
     slug: q.slug, name: q.name, category: q.category, tvl_usd: q.tvl_usd, mcap_usd: q.mcap_usd!,
-    ratio: round4(q.mcap_usd! / q.tvl_usd),
+    ratio: rnd4(q.mcap_usd! / q.tvl_usd),
   }));
 }
 
-/** Score every ranked protocol with the fitted model, its odds and its farm economics. */
-export function buildBoard(snapshot: Snapshot, validation: Validation): BoardRow[] {
+export function assembleBoard(snapshot: Snapshot, validation: Validation): BoardRow[] {
   const watchlist = new Set(snapshot.watchlist);
-  const all = oddsRows(snapshot);
-  const oddsFit = fitLogistic(all, dummyCategories(snapshot));
+  const all = oddsFeats(snapshot);
+  const oddsFit = fitLogit(all, catDummies(snapshot));
   const bySlugOdds = new Map(all.map((r) => [r.slug, r]));
-  const peer = peerShare(all, all);
+  const peer = cohortShare(all, all);
   const peerBySlug = new Map(all.map((r, i) => [r.slug, peer[i]!]));
 
-  const chosen = snapshot.protocols.filter((p) => isRanked(p, watchlist, snapshot.floor_usd));
+  const chosen = snapshot.protocols.filter((p) => rankable(p, watchlist, snapshot.floor_usd));
   const scored = chosen.map((p) => {
-    const f = features(p, snapshot.as_of);
-    const logValue = predictLog(validation.fit, p.category, f);
+    const f = featOf(p, snapshot.as_of);
+    const logValue = predLog(validation.fit, p.category, f);
     const implied = Math.max(1, Math.round(Math.exp(logValue)));
     const low = Math.max(1, Math.round(Math.exp(logValue + validation.interval_lo_log)));
     const high = Math.round(Math.exp(logValue + validation.interval_hi_log));
     const oddsRow = bySlugOdds.get(p.slug)!;
     const peerRow = peerBySlug.get(p.slug)!;
     const odds: LaunchOdds = {
-      propensity: round4(oddsFit.predict(oddsRow)),
-      peer_share: round4(peerRow.p),
+      propensity: rnd4(oddsFit.predict(oddsRow)),
+      peer_share: rnd4(peerRow.p),
       peers: peerRow.peers,
       cohort: peerRow.cohort,
     };
@@ -1173,14 +911,14 @@ export function buildBoard(snapshot: Snapshot, validation: Validation): BoardRow
       implied_value_usd: implied, value_low_usd: low, value_high_usd: high,
       rank_best: 0, rank_worst: 0,
       model: {
-        fitted_log_value: round4(logValue),
-        category_offset: round4(validation.fit.category_offset[p.category ?? 'Other'] ?? 0),
+        fitted_log_value: rnd4(logValue),
+        category_offset: rnd4(validation.fit.category_offset[p.category ?? 'Other'] ?? 0),
         category_peers: validation.fit.category_n[p.category ?? 'Other'] ?? 0,
-        log_tvl: round4(f.log_tvl), log_nch: round4(f.log_nch), n_chains: f.n_chains,
+        log_tvl: rnd4(f.log_tvl), log_nch: rnd4(f.log_nch), n_chains: f.n_chains,
       },
       launch_odds: odds, farm_economics: econ,
       farm_steps: farmSteps(p, f.age, econ).map(stepText),
-      comps: compsFor(p, snapshot),
+      comps: compsNear(p, snapshot),
     };
   });
   scored.sort((a, b) => b.implied_value_usd - a.implied_value_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
@@ -1193,19 +931,18 @@ export function buildBoard(snapshot: Snapshot, validation: Validation): BoardRow
   }));
 }
 
-/** The live-token protocols, by market cap, for the dashboard's Live token view. */
-export function liveRows(snapshot: Snapshot): LiveRow[] {
+export function liveTokenRows(snapshot: Snapshot): LiveRow[] {
   return snapshot.protocols
-    .filter((p) => !isPreToken(p) && p.category !== 'CEX')
+    .filter((p) => !preToken(p) && p.category !== 'CEX')
     .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0) || b.tvl_usd - a.tvl_usd)
-    .slice(0, LIVE_ROWS)
+    .slice(0, LIVE_CAP)
     .map((p) => ({
       slug: p.slug, name: p.name, category: p.category, chains: p.chains,
       tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd, change_7d: p.change_7d,
     }));
 }
 
-const LANE_LABELS: Record<string, { label: string; reason: string }> = {
+const LANE_META: Record<string, { label: string; reason: string }> = {
   ranked_watchlist: { label: 'Ranked: house watchlist', reason: 'the 40 protocols the house watchlist names; every one is ranked' },
   ranked_early: { label: 'Ranked: early radar below the floor', reason: 'pre-token protocols below the $50M floor passing the house name rules; all of them ranked, no TVL cap' },
   live_priced: { label: 'Live token, priced', reason: 'already trades with a market cap; the 119 non-exchange peers fit the value model' },
@@ -1217,12 +954,11 @@ const LANE_LABELS: Record<string, { label: string; reason: string }> = {
   setaside_exchange_name: { label: 'Set aside: exchange name', reason: 'name begins with an exchange name; an exchange product' },
 };
 
-/** The run's integrity record and cover self-checks, counted from the snapshot itself. */
-export function buildIntegrity(snapshot: Snapshot, board: BoardRow[], validation: Validation): Integrity {
+export function integrityOf(snapshot: Snapshot, board: BoardRow[], validation: Validation): Integrity {
   const watchlist = new Set(snapshot.watchlist);
   const laneCounts = new Map<string, number>();
-  for (const p of snapshot.protocols) laneCounts.set(laneOf(p, watchlist, snapshot.floor_usd), (laneCounts.get(laneOf(p, watchlist, snapshot.floor_usd)) ?? 0) + 1);
-  const lanes: Lane[] = Object.entries(LANE_LABELS).map(([id, meta]) => ({ id, label: meta.label, count: laneCounts.get(id) ?? 0, reason: meta.reason }));
+  for (const p of snapshot.protocols) laneCounts.set(laneFor(p, watchlist, snapshot.floor_usd), (laneCounts.get(laneFor(p, watchlist, snapshot.floor_usd)) ?? 0) + 1);
+  const lanes: Lane[] = Object.entries(LANE_META).map(([id, meta]) => ({ id, label: meta.label, count: laneCounts.get(id) ?? 0, reason: meta.reason }));
   const laneSum = lanes.reduce((s, l) => s + l.count, 0);
   const boardSlugs = new Set(board.map((r) => r.slug));
   const watchlistCovered = snapshot.watchlist.filter((s) => boardSlugs.has(s)).length;
@@ -1231,12 +967,12 @@ export function buildIntegrity(snapshot: Snapshot, board: BoardRow[], validation
   const ranksOk = board.every((r, i) => r.rank === i + 1);
   const eligibleOk = board.every((r) => {
     const p = snapshot.protocols.find((q) => q.slug === r.slug);
-    return p !== undefined && isRanked(p, watchlist, snapshot.floor_usd);
+    return p !== undefined && rankable(p, watchlist, snapshot.floor_usd);
   });
   const r1 = validation.holdout[0]!;
   const recomputeOk = board.every((r) => {
     const f = { log_tvl: r.model.log_tvl, log_nch: r.model.log_nch };
-    return Math.abs(Math.round(Math.exp(predictLog(validation.fit, r.category, f))) - r.implied_value_usd) <= Math.max(2, r.implied_value_usd * 0.001);
+    return Math.abs(Math.round(Math.exp(predLog(validation.fit, r.category, f))) - r.implied_value_usd) <= Math.max(2, r.implied_value_usd * 0.001);
   });
   const self_checks: SelfCheck[] = [
     { name: '758 ledger sums', pass: laneSum === snapshot.protocols.length, detail: `lanes sum to ${laneSum} of ${snapshot.protocols.length} protocols read` },
@@ -1267,27 +1003,26 @@ export function buildIntegrity(snapshot: Snapshot, board: BoardRow[], validation
   };
 }
 
-/** Everything the dashboard renders, from the snapshot. */
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: RadarData; validation: Validation; integrity: Integrity } {
-  const calibration = calibrationRows(snapshot);
-  const validation = validateModel(calibration, snapshot);
-  const board = buildBoard(snapshot, validation);
-  const integrity = buildIntegrity(snapshot, board, validation);
-  const live = liveRows(snapshot);
+  const calibration = calibRows(snapshot);
+  const validation = validateFit(calibration, snapshot);
+  const board = assembleBoard(snapshot, validation);
+  const integrity = integrityOf(snapshot, board, validation);
+  const live = liveTokenRows(snapshot);
   const watchlist = new Set(snapshot.watchlist);
   const setAside: SetAsideRow[] = snapshot.protocols
-    .map((p) => ({ p, lane: laneOf(p, watchlist, snapshot.floor_usd) }))
+    .map((p) => ({ p, lane: laneFor(p, watchlist, snapshot.floor_usd) }))
     .filter(({ lane }) => lane.startsWith('setaside'))
     .sort((a, b) => b.p.tvl_usd - a.p.tvl_usd)
     .map(({ p, lane }) => ({ slug: p.slug, name: p.name, category: p.category, tvl_usd: p.tvl_usd, lane }));
   const bySlug = new Map(snapshot.protocols.map((p) => [p.slug, p]));
   const peers: PeerPoint[] = calibration.map((c) => {
     const p = bySlug.get(c.slug)!;
-    const pred = predictLog(validation.fit, c.category, { log_tvl: c.log_tvl, log_nch: c.log_nch });
+    const pred = predLog(validation.fit, c.category, { log_tvl: c.log_tvl, log_nch: c.log_nch });
     return {
       slug: c.slug, name: p.name, category: c.category, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd!,
-      log_tvl: round4(c.log_tvl), log_mcap: round4(c.log_mcap), pred_log: round4(pred),
-      resid: round4(c.log_mcap - pred),
+      log_tvl: rnd4(c.log_tvl), log_mcap: rnd4(c.log_mcap), pred_log: rnd4(pred),
+      resid: rnd4(c.log_mcap - pred),
     };
   });
   const radar: RadarData = {
@@ -1307,9 +1042,9 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       cover_x: r.farm_economics.cover_x, verdict: r.farm_economics.verdict,
       farm_steps: r.farm_steps, comps: r.comps,
       contributions: [
-        { label: 'intercept + median shift', log_points: round4(validation.fit.intercept + validation.fit.median_shift) },
-        { label: `log TVL x ${validation.fit.log_tvl}`, log_points: round4(validation.fit.log_tvl * r.model.log_tvl) },
-        { label: `chain count x ${validation.fit.log_nch}`, log_points: round4(validation.fit.log_nch * r.model.log_nch) },
+        { label: 'intercept + median shift', log_points: rnd4(validation.fit.intercept + validation.fit.median_shift) },
+        { label: `log TVL x ${validation.fit.log_tvl}`, log_points: rnd4(validation.fit.log_tvl * r.model.log_tvl) },
+        { label: `chain count x ${validation.fit.log_nch}`, log_points: rnd4(validation.fit.log_nch * r.model.log_nch) },
         { label: `${r.category ?? 'Other'} offset (${r.model.category_peers} fitted peer${r.model.category_peers === 1 ? '' : 's'})`, log_points: r.model.category_offset },
       ],
       log_tvl: r.model.log_tvl, log_nch: r.model.log_nch, category_offset: r.model.category_offset,
@@ -1320,14 +1055,12 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   return { board, radar, validation, integrity };
 }
 
-/** Why a board is not one the gate will take, or null. */
 export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  const problems = boardProblems(board, snapshot);
+  const problems = boardFaults(board, snapshot);
   return problems.length > 0 ? problems[0]! : null;
 }
 
-/** Every problem with a board, as a list. */
-export function boardProblems(board: BoardRow[], snapshot: Snapshot): string[] {
+export function boardFaults(board: BoardRow[], snapshot: Snapshot): string[] {
   const problems: string[] = [];
   const watchlist = new Set(snapshot.watchlist);
   const slugs = new Set(board.map((r) => r.slug));
@@ -1341,7 +1074,7 @@ export function boardProblems(board: BoardRow[], snapshot: Snapshot): string[] {
   }
   for (const r of board) {
     const p = snapshot.protocols.find((q) => q.slug === r.slug);
-    if (p === undefined || !isRanked(p, watchlist, snapshot.floor_usd)) problems.push(`${r.slug} sits in a set-aside lane but is ranked`);
+    if (p === undefined || !rankable(p, watchlist, snapshot.floor_usd)) problems.push(`${r.slug} sits in a set-aside lane but is ranked`);
     const steps = r.farm_steps;
     if (steps.length < 3 || steps.length > 12) problems.push(`${r.slug} has ${steps.length} farm steps`);
     for (const s of steps) if (s.length < 20 || s.length > 600) problems.push(`${r.slug} has a farm step of ${s.length} characters`);
@@ -1350,7 +1083,6 @@ export function boardProblems(board: BoardRow[], snapshot: Snapshot): string[] {
   return problems;
 }
 
-/** A finished board's value summary. */
 export interface BoardValueSummary {
   rows: number;
   total_implied_value_usd: number;
@@ -1376,10 +1108,9 @@ export function summarizeBoard(board: BoardRow[], snapshot: Snapshot): BoardValu
   };
 }
 
-/** One value band of a board. */
 export interface ValueBand { label: string; rows: number; total_implied_value_usd: number }
 
-export function boardValueDistribution(board: BoardRow[]): ValueBand[] {
+export function valueBands(board: BoardRow[]): ValueBand[] {
   const bands: ValueBand[] = [
     { label: 'Over $100M', rows: 0, total_implied_value_usd: 0 },
     { label: '$10M to $100M', rows: 0, total_implied_value_usd: 0 },
@@ -1394,30 +1125,28 @@ export function boardValueDistribution(board: BoardRow[]): ValueBand[] {
   return bands;
 }
 
-/** A board's value distribution as one readable line, for logs. */
 export function describeBands(board: BoardRow[]): string {
-  return boardValueDistribution(board)
+  return valueBands(board)
     .filter((b) => b.rows > 0)
     .map((b) => `${b.label}: ${b.rows} rows (${Math.round((b.rows / Math.max(board.length, 1)) * 100)}%)`)
     .join(', ');
 }
 
-/** The snapshot out of a file's text, refused unless it is the shape the model scores. */
 export function parseSnapshot(text: string): Snapshot {
   let raw: unknown;
-  try { raw = JSON.parse(text); } catch { throw new SnapshotError('snapshot.json is not JSON'); }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new SnapshotError('snapshot.json is not a JSON object');
+  try { raw = JSON.parse(text); } catch { throw new BadSnapshot('snapshot.json is not JSON'); }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new BadSnapshot('snapshot.json is not a JSON object');
   const o = raw as Record<string, unknown>;
-  if (typeof o.as_of !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(o.as_of)) throw new SnapshotError('snapshot.json has no as_of date');
-  if (typeof o.source !== 'string') throw new SnapshotError('snapshot.json has no source');
-  if (typeof o.floor_usd !== 'number' || !Number.isSafeInteger(o.floor_usd) || o.floor_usd <= 0) throw new SnapshotError('snapshot.json has no floor_usd');
-  if (!Array.isArray(o.protocols)) throw new SnapshotError('snapshot.json has no protocols array');
-  if (!Array.isArray(o.watchlist) || o.watchlist.some((s) => typeof s !== 'string')) throw new SnapshotError('snapshot.json has no watchlist of slugs');
+  if (typeof o.as_of !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(o.as_of)) throw new BadSnapshot('snapshot.json has no as_of date');
+  if (typeof o.source !== 'string') throw new BadSnapshot('snapshot.json has no source');
+  if (typeof o.floor_usd !== 'number' || !Number.isSafeInteger(o.floor_usd) || o.floor_usd <= 0) throw new BadSnapshot('snapshot.json has no floor_usd');
+  if (!Array.isArray(o.protocols)) throw new BadSnapshot('snapshot.json has no protocols array');
+  if (!Array.isArray(o.watchlist) || o.watchlist.some((s) => typeof s !== 'string')) throw new BadSnapshot('snapshot.json has no watchlist of slugs');
   const protocols = o.protocols.map((v, i) => {
-    if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new SnapshotError(`snapshot.json's protocol ${i} is not an object`);
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new BadSnapshot(`snapshot.json's protocol ${i} is not an object`);
     const p = v as Record<string, unknown>;
     if (typeof p.slug !== 'string' || typeof p.name !== 'string' || typeof p.tvl_usd !== 'number' || !Number.isFinite(p.tvl_usd)) {
-      throw new SnapshotError(`snapshot.json's protocol ${i} lacks a slug, a name or a TVL`);
+      throw new BadSnapshot(`snapshot.json's protocol ${i} lacks a slug, a name or a TVL`);
     }
     return {
       slug: p.slug, name: p.name,
@@ -1434,12 +1163,10 @@ export function parseSnapshot(text: string): Snapshot {
   return { as_of: o.as_of, source: o.source, floor_usd: o.floor_usd, protocols, watchlist: o.watchlist as string[] };
 }
 
-/** A compact data.js: the dashboard's whole dataset as one script, no fetch and no network. */
 export function dataScript(radar: RadarData): string {
   return `window.RADAR=${JSON.stringify(radar)};\n`;
 }
 
-/** A dollar amount in one short token for tight table cells. */
 export function formatUsdCompact(value: number): string {
   if (!Number.isFinite(value)) return '—';
   const sign = value < 0 ? '-' : '';

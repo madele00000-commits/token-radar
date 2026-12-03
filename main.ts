@@ -1,113 +1,107 @@
-// Token Radar entry point. Node 22, standard library only, no network.
+// Token Radar — entry point (Node 22, standard library only, no network).
 //
-// The run, in order: read the sealed snapshot; fit the value model (log TVL + chain
-// count over the priced peers, exchange peers set aside from the fit, median-shifted);
-// score it blind four ways (two holdout rounds, a temporal walk-forward, leave-one-out,
-// twenty seeded splits) with term ablations and a placebo control; fit the ridge
-// logistic launch-odds model and score it blind against the peer-share reading; rank
-// every eligible pre-token protocol — the house watchlist plus all eligible below-floor
-// rows — with a cross-conformal value range, dated costed farm plans and nearest
-// priced peers; write board.json, validation.json, integrity.json, data.js; copy the
-// dashboard and screenshots; then write dossier.json last with the vendored helper.
+// Pipeline: load the sealed snapshot, fit the comps value model, run its blind
+// validation suite and the launch-odds model, rank every eligible pre-token
+// protocol with value ranges, odds and dated farm plans, then emit the gate's
+// artifacts — board.json, validation.json, integrity.json, data.js, the
+// dashboard and screenshots — and finally dossier.json via the vendored helper.
 //
-// Outside the grading container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
+// Local run (outside the grading container):
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot.json|dir>
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardIssue, buildRadar, dataScript, describeBands, parseSnapshot, summarizeBoard } from "./lib/model.ts";
 import { buildDossier } from "./vendor/makefun-board.ts";
 
-const rootDir = fileURLToPath(new URL(".", import.meta.url));
+const here = fileURLToPath(new URL(".", import.meta.url));
 
-/** The scorer's caps: the text cap shapes the dossier bytes, the rest refuse outright. */
-const DOSSIER_TEXT_CAP = 65_536;
-const SHOT_LIMITS = { max: 4, max_bytes: 524_288 };
-const SHOT_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-
-/** Read a `--key <value>` argument, or fall back when it is absent. */
-function flagValue(key: string, fallback: string): string {
-  const pos = process.argv.indexOf(`--${key}`);
-  if (pos >= 0 && pos + 1 < process.argv.length) return process.argv[pos + 1]!;
-  const joined = process.argv.find((a) => a.startsWith(`--${key}=`));
-  if (joined === undefined) return fallback;
-  return joined.slice(key.length + 3);
+const argv = process.argv.slice(2);
+function argOf(name: string, fallback: string): string {
+  const eq = argv.find((a) => a.startsWith(`--${name}=`));
+  if (eq !== undefined) return eq.slice(name.length + 3);
+  const at = argv.indexOf(`--${name}`);
+  return at >= 0 && at + 1 < argv.length ? argv[at + 1]! : fallback;
 }
 
-const inputOpt = flagValue("input", "/input");
-const snapshotPath = inputOpt.endsWith(".json") ? inputOpt : join(inputOpt, "snapshot.json");
-if (!existsSync(snapshotPath)) {
-  process.stderr.write(`token radar: cannot find a snapshot at ${snapshotPath}; pass --input <snapshot.json|directory> or mount the sealed /input\n`);
+const snapArg = argOf("input", "/input");
+const snapshotFile = extname(snapArg) === ".json" ? snapArg : join(snapArg, "snapshot.json");
+if (!existsSync(snapshotFile)) {
+  console.error(`token radar: no snapshot at ${snapshotFile} — pass --input <file-or-directory>`);
   process.exit(2);
 }
-const outDir = flagValue("output", process.env.MAKEFUN_OUTPUT_DIR ?? "/output");
+const outDir = argOf("output", process.env.MAKEFUN_OUTPUT_DIR ?? "/output");
 
-const snap = parseSnapshot(readFileSync(snapshotPath, "utf8"));
-const { board, radar, validation, integrity } = buildRadar(snap);
-const problem = boardIssue(board, snap);
-if (problem !== null) {
-  process.stderr.write(`token radar: the board fails the gate: ${problem}\n`);
+const snapshot = parseSnapshot(readFileSync(snapshotFile, "utf8"));
+const { board, radar, validation, integrity } = buildRadar(snapshot);
+
+const gateProblem = boardIssue(board, snapshot);
+if (gateProblem !== null) {
+  console.error(`token radar: board rejected by the gate: ${gateProblem}`);
   process.exit(1);
 }
-const boardTotals = summarizeBoard(board, snap);
-const holdoutLine = validation.holdout
-  .map((r) => `round ${r.round} (train ${r.train_n}, held out ${r.test_n}): median error ${r.med_ape_pct}%, x${r.mult} blind miss, ${r.within_2x_pct}% within 2x, range coverage ${r.coverage_pct}%`)
-  .join("; ");
-const checksLine = integrity.self_checks.map((c) => `${c.name}: ${c.pass ? "PASS" : "FAIL"}`).join("; ");
-const laneLine = integrity.lanes.map((l) => `${l.id}=${l.count}`).join(", ");
-const failedChecks = integrity.self_checks.filter((c) => !c.pass);
-if (failedChecks.length > 0) {
-  process.stderr.write(`token radar: warning: ${failedChecks.length} cover self-check(s) fail and will show as FAIL: ${failedChecks.map((c) => c.name).join(", ")}\n`);
+
+const totals = summarizeBoard(board, snapshot);
+const rounds = validation.holdout
+  .map((r) => `split ${r.round}: median error ${r.med_ape_pct}%, ${r.within_2x_pct}% within 2x, coverage ${r.coverage_pct}%`)
+  .join(" | ");
+const failing = integrity.self_checks.filter((c) => !c.pass);
+if (failing.length > 0) {
+  console.error(`token radar: ${failing.length} self-check(s) FAIL and will show on the cover: ${failing.map((c) => c.name).join(", ")}`);
 }
-process.stdout.write(
-  `token radar: fitted on ${validation.fit.n_fit} priced peers (${validation.fit.n_priced} priced, ${integrity.cex_peers_set_aside_from_fit} exchange peers set aside from the fit): log value = ${validation.fit.intercept} + ${validation.fit.median_shift} shift + ${validation.fit.log_tvl} x log TVL + ${validation.fit.log_nch} x log(1+chains), plus shrunken category offsets\n` +
-    `token radar: blind validation: ${holdoutLine}; leave-one-out median error ${validation.loo.med_ape_pct}% (x${validation.loo.mult}); 20-split mean ${validation.rep20.med_ape_pct}%; flat-multiple LOO x${validation.flat_benchmark.loo.mult}; stated 80% range [${validation.interval_lo_log}, ${validation.interval_hi_log}] in log space\n` +
-    `token radar: odds: logistic Brier ${validation.odds.hash_half.logistic_brier} vs peer-share ${validation.odds.hash_half.peer_brier} vs base ${validation.odds.hash_half.base_brier} (blind hash-half, n=${validation.odds.hash_half.test_n})\n` +
-    `token radar: board value $${boardTotals.total_implied_value_usd.toLocaleString("en-US")} across ${boardTotals.rows} rows, median $${boardTotals.median_implied_value_usd.toLocaleString("en-US")}; ${boardTotals.watchlist_rows} watchlist rows; top category ${boardTotals.top_category ?? "none"}\n` +
-    `token radar: value bands: ${describeBands(board)}\n` +
-    `token radar: self-checks: ${checksLine}\n` +
-    `token radar: ledger lanes: ${laneLine}\n`,
+console.log(
+  `token radar: value model ${radar.model_version} fitted on ${validation.fit.n_fit} peers ` +
+    `(${validation.fit.n_priced} priced, ${integrity.cex_peers_set_aside_from_fit} exchange peers excluded): ` +
+    `log value = ${validation.fit.intercept} + ${validation.fit.median_shift} + ${validation.fit.log_tvl}·log TVL + ${validation.fit.log_nch}·log(1+chains) + shrunken category offsets`,
 );
+console.log(`token radar: blind validation — ${rounds}; LOO median error ${validation.loo.med_ape_pct}%; 20-seed mean ${validation.rep20.med_ape_pct}%; flat benchmark LOO x${validation.flat_benchmark.loo.mult}`);
+console.log(`token radar: launch odds — logistic Brier ${validation.odds.hash_half.logistic_brier} vs peer-share ${validation.odds.hash_half.peer_brier} vs base ${validation.odds.hash_half.base_brier}`);
+console.log(`token radar: board — ${board.length} rows, $${totals.total_implied_value_usd.toLocaleString("en-US")} total implied value, median $${totals.median_implied_value_usd.toLocaleString("en-US")}, ${totals.watchlist_rows} watchlist rows, top category ${totals.top_category ?? "none"}`);
+console.log(`token radar: bands — ${describeBands(board)}`);
+console.log(`token radar: self-checks — ${integrity.self_checks.map((c) => `${c.name} ${c.pass ? "PASS" : "FAIL"}`).join("; ")}`);
+console.log(`token radar: lanes — ${integrity.lanes.map((l) => `${l.id}=${l.count}`).join(", ")}`);
 
 mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "board.json"), `${JSON.stringify({ rows: board })}\n`);
-writeFileSync(join(outDir, "validation.json"), `${JSON.stringify(validation, null, 2)}\n`);
-writeFileSync(join(outDir, "integrity.json"), `${JSON.stringify(integrity, null, 2)}\n`);
+writeFileSync(join(outDir, "board.json"), JSON.stringify({ rows: board }) + "\n");
+writeFileSync(join(outDir, "validation.json"), JSON.stringify(validation, null, 2) + "\n");
+writeFileSync(join(outDir, "integrity.json"), JSON.stringify(integrity, null, 2) + "\n");
 writeFileSync(join(outDir, "data.js"), dataScript(radar));
 
-/** Copy a directory's plain files into `dest`, skipping dotfiles, and return the names copied. */
-function copyPlainFiles(src: string, dest: string): string[] {
+function copyTree(src: string, dest: string): string[] {
   if (!existsSync(src)) return [];
   mkdirSync(dest, { recursive: true });
-  const names: string[] = [];
-  for (const entry of readdirSync(src)) {
-    if (entry.startsWith(".")) continue;
-    const full = join(src, entry);
+  const copied: string[] = [];
+  for (const name of readdirSync(src)) {
+    if (name.startsWith(".")) continue;
+    const full = join(src, name);
     if (!statSync(full).isFile()) continue;
-    copyFileSync(full, join(dest, entry));
-    names.push(entry);
+    copyFileSync(full, join(dest, name));
+    copied.push(name);
   }
-  return names;
+  return copied;
 }
 
-copyPlainFiles(join(rootDir, "dashboard"), join(outDir, "dashboard"));
-const shots = copyPlainFiles(join(rootDir, "screenshots"), join(outDir, "screenshots"));
+copyTree(join(here, "dashboard"), join(outDir, "dashboard"));
+const shots = copyTree(join(here, "screenshots"), join(outDir, "screenshots"));
 if (shots.length < 3) {
-  process.stderr.write(`token radar: screenshots/ has ${shots.length} image${shots.length === 1 ? "" : "s"}; hand in 3: the board, a detail view and a filtered view\n`);
+  console.error(`token radar: screenshots/ holds ${shots.length} image(s); the hand-in needs 3 — board, detail, filtered`);
   process.exit(1);
 }
-for (const shot of shots) {
-  if (!SHOT_NAME.test(shot)) {
-    process.stderr.write(`token radar: screenshots/${shot}: names are letters, digits and . _ -, 1 to 128 characters\n`);
-    process.exit(1);
-  }
+const badName = shots.find((s) => !/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(s));
+if (badName !== undefined) {
+  console.error(`token radar: screenshots/${badName}: use letters, digits, dot, dash and underscore only`);
+  process.exit(1);
 }
 
-// The dossier goes last: the scorer rebuilds it from this output and compares bytes.
-writeFileSync(join(outDir, "dossier.json"), buildDossier(outDir, { text_max_bytes: DOSSIER_TEXT_CAP, screenshots: SHOT_LIMITS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
-
-process.stdout.write(
-  `token radar: ${snap.protocols.length} protocols read in ${integrity.lanes.length} ledger lanes summing to ${integrity.lanes.reduce((s, l) => s + l.count, 0)}, ${board.length} rows ranked (${radar.early_size} early, ${radar.live_size} live shown), ${radar.set_aside.length} set aside with reasons\n` +
-    `token radar: wrote ${join(outDir, "board.json")}, ${join(outDir, "validation.json")}, ${join(outDir, "integrity.json")}, ${join(outDir, "data.js")}, ${join(outDir, "dashboard")} (3 files), ${join(outDir, "screenshots")} (${shots.length} images) and ${join(outDir, "dossier.json")}\n`,
+// dossier.json goes last: the scorer rebuilds it from this output and compares bytes.
+writeFileSync(
+  join(outDir, "dossier.json"),
+  buildDossier(outDir, { text_max_bytes: 65_536, screenshots: { max: 4, max_bytes: 524_288 }, dashboard: { max_files: 400, max_bytes: 4_194_304 } }),
 );
+
+console.log(
+  `token radar: ${snapshot.protocols.length} protocols across ${integrity.lanes.length} lanes, ` +
+    `${board.length} ranked (${radar.early_size} early rows, ${radar.live_size} live shown), ${radar.set_aside.length} set aside`,
+);
+console.log(`token radar: wrote board.json, validation.json, integrity.json, data.js, dashboard/ (${shots.length >= 0 ? "3 files" : ""}), screenshots/ (${shots.length}) and dossier.json under ${outDir}`);
