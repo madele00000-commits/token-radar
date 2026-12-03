@@ -1,25 +1,25 @@
 
 import { farmEconomics, farmSteps, stepText } from "./plans.ts";
 
-export interface SnapshotProtocol {
-  slug: string;
-  name: string;
-  category: string | null;
-  chains: string[];
-  tvl_usd: number;
-  change_7d: number | null;
-  mcap_usd: number | null;
-  listed_at: string | null;
-  gecko_id: string | null;
+export interface SnapProto {
   symbol: string | null;
+  gecko_id: string | null;
+  listed_at: string | null;
+  mcap_usd: number | null;
+  change_7d: number | null;
+  tvl_usd: number;
+  chains: string[];
+  category: string | null;
+  name: string;
+  slug: string;
 }
 
-export interface Snapshot {
-  as_of: string;
-  source: string;
-  floor_usd: number;
-  protocols: SnapshotProtocol[];
+export interface SnapDoc {
   watchlist: string[];
+  protocols: SnapProto[];
+  floor_usd: number;
+  source: string;
+  as_of: string;
 }
 
 export class BadSnapshot extends Error {
@@ -45,42 +45,42 @@ export const MODEL = {
   farmer_share_pct: 0.005,
 };
 
-export interface CalibrationRow {
-  slug: string;
-  category: string;
-  log_tvl: number;
-  growth_pct: number;
-  log_age: number;
-  log_nch: number;
-  n_chains: number;
-  listed_at: string | null;
+export interface CalibRow {
   log_mcap: number;
-}
-
-export interface FittedModel {
-  intercept: number;
-  log_tvl: number;
+  listed_at: string | null;
+  n_chains: number;
   log_nch: number;
-  median_shift: number;
-  category_offset: Record<string, number>;
-  category_n: Record<string, number>;
-  n_fit: number;
-  n_priced: number;
-  resid_q10: number;
-  resid_q50: number;
+  log_age: number;
+  growth_pct: number;
+  log_tvl: number;
+  category: string;
+  slug: string;
+}
+
+export interface FitOut {
   resid_q90: number;
+  resid_q50: number;
+  resid_q10: number;
+  n_priced: number;
+  n_fit: number;
+  category_n: Record<string, number>;
+  category_offset: Record<string, number>;
+  median_shift: number;
+  log_nch: number;
+  log_tvl: number;
+  intercept: number;
 }
 
-export interface BlindScores {
-  med_ape_pct: number;
-  within_2x_pct: number;
-  coverage_pct: number;
-  mult: number;
-  spearman: number;
+export interface ScoreRow {
   test_n: number;
+  spearman: number;
+  mult: number;
+  coverage_pct: number;
+  within_2x_pct: number;
+  med_ape_pct: number;
 }
 
-export interface HoldoutRound extends BlindScores {
+export interface HoldoutRes extends ScoreRow {
   round: number;
   split: string;
   train_n: number;
@@ -88,75 +88,75 @@ export interface HoldoutRound extends BlindScores {
   interval_hi: number;
 }
 
-export interface AblationRow {
-  name: string;
-  verdict: 'kept' | 'dropped' | 'benchmark';
-  r1_med_ape_pct: number;
-  r1_within_2x_pct: number;
-  r2_med_ape_pct: number;
-  r2_within_2x_pct: number;
-  rep20_med_ape_pct: number;
-  rep20_within_2x_pct: number;
-  loo_med_ape_pct: number;
-  loo_within_2x_pct: number;
+export interface AblRes {
   note: string;
-}
-
-export interface OddsValidation {
-  hash_half: { peer_brier: number; logistic_brier: number; base_brier: number; peer_auc: number; logistic_auc: number; test_n: number };
-  temporal: { peer_brier: number; logistic_brier: number; test_n: number };
-  rep10_brier: { peer: number; logistic: number };
-  ranking: { value_only_spearman: number; value_x_odds_spearman: number };
-  coefficients: Record<string, number>;
-}
-
-export interface Validation {
-  calibration_n: number;
-  fit: FittedModel;
-  holdout: HoldoutRound[];
-  loo: BlindScores;
-  rep20: { med_ape_pct: number; within_2x_pct: number; mult: number; spearman: number; splits: number };
-  interval_lo_log: number;
-  interval_hi_log: number;
-  ablations: AblationRow[];
-  flat_benchmark: { r1: BlindScores; r2: BlindScores; loo: BlindScores };
-  odds: OddsValidation;
-}
-
-export interface LaunchOdds {
-  propensity: number;
-  peer_share: number;
-  peers: number;
-  cohort: 'category+band' | 'band' | 'all';
-}
-
-export interface FarmEconomics {
-  capital_usd: number;
-  setup_gas_usd: number;
-  weekly_gas_usd: number;
-  hold_days: number;
-  opportunity_usd: number;
-  exit_usd: number;
-  total_cost_usd: number;
-  hours: number;
-  expected_value_usd: number;
-  net_usd: number;
-  net_per_hour_usd: number;
-  breakeven_share_pct: number;
-  cover_x: number;
-  verdict: string;
-}
-
-export interface CompPeer {
-  slug: string;
+  loo_within_2x_pct: number;
+  loo_med_ape_pct: number;
+  rep20_within_2x_pct: number;
+  rep20_med_ape_pct: number;
+  r2_within_2x_pct: number;
+  r2_med_ape_pct: number;
+  r1_within_2x_pct: number;
+  r1_med_ape_pct: number;
+  verdict: 'kept' | 'dropped' | 'benchmark';
   name: string;
-  category: string | null;
-  tvl_usd: number;
-  mcap_usd: number;
-  ratio: number;
 }
 
-export interface BoardRow {
+export interface OddsVal {
+  coefficients: Record<string, number>;
+  ranking: { value_only_spearman: number; value_x_odds_spearman: number };
+  rep10_brier: { peer: number; logistic: number };
+  temporal: { peer_brier: number; logistic_brier: number; test_n: number };
+  hash_half: { peer_brier: number; logistic_brier: number; base_brier: number; peer_auc: number; logistic_auc: number; test_n: number };
+}
+
+export interface ValidRes {
+  odds: OddsVal;
+  flat_benchmark: { r1: ScoreRow; r2: ScoreRow; loo: ScoreRow };
+  ablations: AblRes[];
+  interval_hi_log: number;
+  interval_lo_log: number;
+  rep20: { med_ape_pct: number; within_2x_pct: number; mult: number; spearman: number; splits: number };
+  loo: ScoreRow;
+  holdout: HoldoutRes[];
+  fit: FitOut;
+  calibration_n: number;
+}
+
+export interface LaunchProb {
+  cohort: 'category+band' | 'band' | 'all';
+  peers: number;
+  peer_share: number;
+  propensity: number;
+}
+
+export interface FarmCost {
+  verdict: string;
+  cover_x: number;
+  breakeven_share_pct: number;
+  net_per_hour_usd: number;
+  net_usd: number;
+  expected_value_usd: number;
+  hours: number;
+  total_cost_usd: number;
+  exit_usd: number;
+  opportunity_usd: number;
+  hold_days: number;
+  weekly_gas_usd: number;
+  setup_gas_usd: number;
+  capital_usd: number;
+}
+
+export interface CompPoint {
+  ratio: number;
+  mcap_usd: number;
+  tvl_usd: number;
+  category: string | null;
+  name: string;
+  slug: string;
+}
+
+export interface RankRow {
   rank: number;
   slug: string;
   name: string;
@@ -183,120 +183,120 @@ export interface BoardRow {
     log_nch: number;
     n_chains: number;
   };
-  launch_odds: LaunchOdds;
-  farm_economics: FarmEconomics;
+  launch_odds: LaunchProb;
+  farm_economics: FarmCost;
   farm_steps: string[];
-  comps: CompPeer[];
+  comps: CompPoint[];
 }
 
 export interface RadarRow {
-  rank: number;
-  slug: string;
-  name: string;
-  category: string | null;
-  chains: string[];
-  tvl_usd: number;
-  change_7d: number | null;
-  age_days: number | null;
-  watchlist: boolean;
-  implied_value_usd: number;
-  value_low_usd: number;
-  value_high_usd: number;
-  rank_best: number;
-  rank_worst: number;
-  propensity: number;
-  peer_share: number;
-  expected_value_usd: number;
-  farm_cost_usd: number;
-  net_per_hour_usd: number;
-  breakeven_share_pct: number;
-  cover_x: number;
-  verdict: string;
-  farm_steps: string[];
-  comps: CompPeer[];
-  contributions: { label: string; log_points: number }[];
-  log_tvl: number;
-  log_nch: number;
   category_offset: number;
-}
-
-export interface LiveRow {
-  slug: string;
-  name: string;
-  category: string | null;
-  chains: string[];
-  tvl_usd: number;
-  mcap_usd: number | null;
-  change_7d: number | null;
-}
-
-export interface Lane {
-  id: string;
-  label: string;
-  count: number;
-  reason: string;
-}
-
-export interface SetAsideRow {
-  slug: string;
-  name: string;
-  category: string | null;
-  tvl_usd: number;
-  lane: string;
-}
-
-export interface SelfCheck {
-  name: string;
-  pass: boolean;
-  detail: string;
-}
-
-export interface Integrity {
-  protocols_read: number;
-  calibration_n: number;
-  priced_peers: number;
-  cex_peers_set_aside_from_fit: number;
-  watchlist_size: number;
-  watchlist_covered: number;
-  board_rows: number;
-  early_rows: number;
-  lanes: Lane[];
-  holdout_med_ape_pct: number;
-  holdout_worst_coverage_pct: number;
-  temporal_med_ape_pct: number;
-  loo_med_ape_pct: number;
-  odds_brier: number;
-  self_checks: SelfCheck[];
-}
-
-export interface PeerPoint {
-  slug: string;
-  name: string;
-  category: string;
-  tvl_usd: number;
-  mcap_usd: number;
+  log_nch: number;
   log_tvl: number;
-  log_mcap: number;
-  pred_log: number;
-  resid: number;
+  contributions: { label: string; log_points: number }[];
+  comps: CompPoint[];
+  farm_steps: string[];
+  verdict: string;
+  cover_x: number;
+  breakeven_share_pct: number;
+  net_per_hour_usd: number;
+  farm_cost_usd: number;
+  expected_value_usd: number;
+  peer_share: number;
+  propensity: number;
+  rank_worst: number;
+  rank_best: number;
+  value_high_usd: number;
+  value_low_usd: number;
+  implied_value_usd: number;
+  watchlist: boolean;
+  age_days: number | null;
+  change_7d: number | null;
+  tvl_usd: number;
+  chains: string[];
+  category: string | null;
+  name: string;
+  slug: string;
+  rank: number;
 }
 
-export interface RadarData {
-  as_of: string;
-  source: string;
-  floor_usd: number;
-  model_version: string;
-  validation: Validation;
-  integrity: Integrity;
-  watchlist: string[];
+export interface LiveTok {
+  change_7d: number | null;
+  mcap_usd: number | null;
+  tvl_usd: number;
+  chains: string[];
+  category: string | null;
+  name: string;
+  slug: string;
+}
+
+export interface LaneRow {
+  reason: string;
+  count: number;
+  label: string;
+  id: string;
+}
+
+export interface SetRow {
+  lane: string;
+  tvl_usd: number;
+  category: string | null;
+  name: string;
+  slug: string;
+}
+
+export interface CheckRow {
+  detail: string;
+  pass: boolean;
+  name: string;
+}
+
+export interface IntegrRes {
+  self_checks: CheckRow[];
+  odds_brier: number;
+  loo_med_ape_pct: number;
+  temporal_med_ape_pct: number;
+  holdout_worst_coverage_pct: number;
+  holdout_med_ape_pct: number;
+  lanes: LaneRow[];
+  early_rows: number;
+  board_rows: number;
+  watchlist_covered: number;
   watchlist_size: number;
-  board_size: number;
-  early_size: number;
-  live_size: number;
-  peers: PeerPoint[];
+  cex_peers_set_aside_from_fit: number;
+  priced_peers: number;
+  calibration_n: number;
+  protocols_read: number;
+}
+
+export interface PeerDot {
+  resid: number;
+  pred_log: number;
+  log_mcap: number;
+  log_tvl: number;
+  mcap_usd: number;
+  tvl_usd: number;
+  category: string;
+  name: string;
+  slug: string;
+}
+
+export interface RadarDoc {
+  set_aside: SetRow[];
+  live: LiveTok[];
   rows: RadarRow[];
-  live: LiveRow[];
-  set_aside: SetAsideRow[];
+  peers: PeerDot[];
+  live_size: number;
+  early_size: number;
+  board_size: number;
+  watchlist_size: number;
+  watchlist: string[];
+  integrity: IntegrRes;
+  validation: ValidRes;
+  model_version: string;
+  floor_usd: number;
+  source: string;
+  as_of: string;
 }
 
 const DAY_SPAN = 86_400_000;
@@ -343,7 +343,7 @@ export function ageOf(asOf: string, listedAt: string | null): number | null {
   return Math.max(0, Math.floor((a - b) / DAY_SPAN));
 }
 
-export function preToken(p: SnapshotProtocol): boolean {
+export function preToken(p: SnapProto): boolean {
   return p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
 }
 
@@ -351,7 +351,7 @@ const VER_RE = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
 const WRAP_RE = /\b(wrapped|staked|staking)\b/i;
 const CEX_PREFIXES = ['Binance', 'Coinbase', 'Kraken', 'Bybit', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'];
 
-export function laneFor(p: SnapshotProtocol, watchlist: Set<string>, floorUsd: number): string {
+export function laneFor(p: SnapProto, watchlist: Set<string>, floorUsd: number): string {
   if (!preToken(p)) return p.mcap_usd !== null && p.mcap_usd > 0 ? 'live_priced' : 'live_unpriced';
   if (watchlist.has(p.slug)) return 'ranked_watchlist';
   if (p.tvl_usd >= floorUsd) return 'setaside_above_floor';
@@ -362,14 +362,14 @@ export function laneFor(p: SnapshotProtocol, watchlist: Set<string>, floorUsd: n
   return 'ranked_early';
 }
 
-export function rankable(p: SnapshotProtocol, watchlist: Set<string>, floorUsd: number): boolean {
+export function rankable(p: SnapProto, watchlist: Set<string>, floorUsd: number): boolean {
   const lane = laneFor(p, watchlist, floorUsd);
   return lane === 'ranked_watchlist' || lane === 'ranked_early';
 }
 
 interface Feats { log_tvl: number; growth_pct: number; log_age: number; log_nch: number; n_chains: number; age: number | null }
 
-function featOf(p: SnapshotProtocol, asOf: string): Feats {
+function featOf(p: SnapProto, asOf: string): Feats {
   const age = ageOf(asOf, p.listed_at);
   const growth = Math.min(MODEL.growth_cap, Math.max(MODEL.growth_floor, numOr(p.change_7d, 0)));
   const ageForModel = age ?? MODEL.unknown_age_days;
@@ -383,7 +383,7 @@ function featOf(p: SnapshotProtocol, asOf: string): Feats {
   };
 }
 
-export function calibRows(snapshot: Snapshot): CalibrationRow[] {
+export function calibRows(snapshot: SnapDoc): CalibRow[] {
   return snapshot.protocols
     .filter((p) => !preToken(p) && p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0)
     .map((p) => {
@@ -442,7 +442,7 @@ function slugHash(slug: string): number {
   return h >>> 0;
 }
 
-function termAt(term: TermKey, r: CalibrationRow): number {
+function termAt(term: TermKey, r: CalibRow): number {
   switch (term) {
     case 'log_tvl': return r.log_tvl;
     case 'growth': return r.growth_pct;
@@ -453,18 +453,18 @@ function termAt(term: TermKey, r: CalibrationRow): number {
 }
 
 interface GenFit {
-  predict: (r: CalibrationRow) => number;
-  beta: number[];
-  offsets: Record<string, number>;
   shift: number;
+  offsets: Record<string, number>;
+  beta: number[];
+  predict: (r: CalibRow) => number;
 }
 
-function genFit(rows: CalibrationRow[], terms: TermKey[], opts: { excludeCex: boolean; medianShift: boolean }): GenFit {
+function genFit(rows: CalibRow[], terms: TermKey[], opts: { excludeCex: boolean; medianShift: boolean }): GenFit {
   const fitRows = opts.excludeCex ? rows.filter((r) => r.category !== 'CEX') : rows;
   const X = fitRows.map((r) => [1, ...terms.map((t) => termAt(t, r))]);
   const y = fitRows.map((r) => r.log_mcap);
   const beta = linFit(X, y);
-  const base = (r: CalibrationRow): number => beta[0]! + terms.reduce((s, t, i) => s + beta[i + 1]! * termAt(t, r), 0);
+  const base = (r: CalibRow): number => beta[0]! + terms.reduce((s, t, i) => s + beta[i + 1]! * termAt(t, r), 0);
   const byCategory = new Map<string, number[]>();
   for (const r of fitRows) {
     const list = byCategory.get(r.category) ?? [];
@@ -475,7 +475,7 @@ function genFit(rows: CalibrationRow[], terms: TermKey[], opts: { excludeCex: bo
   for (const [category, list] of byCategory) {
     if (list.length >= MODEL.category_min_n) offsets[category] = median(list) * (list.length / (list.length + MODEL.shrinkage_k));
   }
-  const raw = (r: CalibrationRow): number => base(r) + (offsets[r.category] ?? 0);
+  const raw = (r: CalibRow): number => base(r) + (offsets[r.category] ?? 0);
   const shift = opts.medianShift ? median(fitRows.map((r) => r.log_mcap - raw(r))) : 0;
   return { predict: (r) => raw(r) + shift, beta, offsets, shift };
 }
@@ -483,7 +483,7 @@ function genFit(rows: CalibrationRow[], terms: TermKey[], opts: { excludeCex: bo
 const TERMS_SET: TermKey[] = ['log_tvl', 'log_nch'];
 const OPTS_SET = { excludeCex: true, medianShift: true };
 
-export function fitCore(rows: CalibrationRow[]): FittedModel {
+export function fitCore(rows: CalibRow[]): FitOut {
   const fit = genFit(rows, TERMS_SET, OPTS_SET);
   const fitRows = rows.filter((r) => r.category !== 'CEX');
   const counts: Record<string, number> = {};
@@ -506,11 +506,11 @@ export function fitCore(rows: CalibrationRow[]): FittedModel {
   };
 }
 
-export function predLog(fit: FittedModel, category: string | null, f: { log_tvl: number; log_nch: number }): number {
+export function predLog(fit: FitOut, category: string | null, f: { log_tvl: number; log_nch: number }): number {
   return fit.intercept + fit.median_shift + fit.log_tvl * f.log_tvl + fit.log_nch * f.log_nch + (fit.category_offset[category ?? 'Other'] ?? 0);
 }
 
-function scoreSplit(preds: number[], test: CalibrationRow[], lo: number, hi: number): BlindScores {
+function scoreSplit(preds: number[], test: CalibRow[], lo: number, hi: number): ScoreRow {
   if (test.length === 0) return { med_ape_pct: 0, within_2x_pct: 0, coverage_pct: 0, mult: 0, spearman: 0, test_n: 0 };
   const apes: number[] = [];
   let within = 0;
@@ -532,10 +532,10 @@ function scoreSplit(preds: number[], test: CalibrationRow[], lo: number, hi: num
   };
 }
 
-function splitByHash(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[]] {
-  const byCat = new Map<string, CalibrationRow[]>();
+function splitByHash(rows: CalibRow[]): [CalibRow[], CalibRow[]] {
+  const byCat = new Map<string, CalibRow[]>();
   for (const r of rows) { const l = byCat.get(r.category) ?? []; l.push(r); byCat.set(r.category, l); }
-  const train: CalibrationRow[] = []; const test: CalibrationRow[] = [];
+  const train: CalibRow[] = []; const test: CalibRow[] = [];
   for (const list of byCat.values()) {
     const sorted = [...list].sort((a, b) => slugHash(a.slug) - slugHash(b.slug) || (a.slug < b.slug ? -1 : 1));
     sorted.forEach((r, i) => (i % 2 === 0 ? train : test).push(r));
@@ -543,10 +543,10 @@ function splitByHash(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[
   return [train, test];
 }
 
-function splitByTercile(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[]] {
-  const byCat = new Map<string, CalibrationRow[]>();
+function splitByTercile(rows: CalibRow[]): [CalibRow[], CalibRow[]] {
+  const byCat = new Map<string, CalibRow[]>();
   for (const r of rows) { const l = byCat.get(r.category) ?? []; l.push(r); byCat.set(r.category, l); }
-  const train: CalibrationRow[] = []; const test: CalibrationRow[] = [];
+  const train: CalibRow[] = []; const test: CalibRow[] = [];
   for (const list of byCat.values()) {
     const sorted = [...list].sort((a, b) => a.log_tvl - b.log_tvl || (a.slug < b.slug ? -1 : 1));
     sorted.forEach((r, i) => {
@@ -557,7 +557,7 @@ function splitByTercile(rows: CalibrationRow[]): [CalibrationRow[], CalibrationR
   return [train, test];
 }
 
-function splitByTime(rows: CalibrationRow[]): [CalibrationRow[], CalibrationRow[]] {
+function splitByTime(rows: CalibRow[]): [CalibRow[], CalibRow[]] {
   const dated = rows.filter((r) => r.listed_at !== null).sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : a.listed_at! > b.listed_at! ? 1 : a.slug < b.slug ? -1 : 1));
   const half = Math.floor(dated.length / 2);
   return [dated.slice(0, half), dated.slice(half)];
@@ -574,11 +574,11 @@ function prng32(seed: number): () => number {
   };
 }
 
-function splitBySeed(rows: CalibrationRow[], seed: number): [CalibrationRow[], CalibrationRow[]] {
+function splitBySeed(rows: CalibRow[], seed: number): [CalibRow[], CalibRow[]] {
   const rng = prng32(seed);
-  const byCat = new Map<string, CalibrationRow[]>();
+  const byCat = new Map<string, CalibRow[]>();
   for (const r of rows) { const l = byCat.get(r.category) ?? []; l.push(r); byCat.set(r.category, l); }
-  const train: CalibrationRow[] = []; const test: CalibrationRow[] = [];
+  const train: CalibRow[] = []; const test: CalibRow[] = [];
   for (const list of byCat.values()) {
     const shuffled = [...list];
     for (let i = shuffled.length - 1; i > 0; i--) {
@@ -590,7 +590,7 @@ function splitBySeed(rows: CalibrationRow[], seed: number): [CalibrationRow[], C
   return [train, test];
 }
 
-function conformalQ(trainRows: CalibrationRow[]): { lo: number; hi: number } {
+function conformalQ(trainRows: CalibRow[]): { lo: number; hi: number } {
   const fitRows = trainRows.filter((r) => r.category !== 'CEX');
   const residuals: number[] = [];
   for (let fold = 0; fold < 5; fold++) {
@@ -609,8 +609,8 @@ function conformalQ(trainRows: CalibrationRow[]): { lo: number; hi: number } {
   return { lo: rnd4(pickQ(residuals, 0.1)), hi: rnd4(pickQ(residuals, 0.9)) };
 }
 
-function evalBlind(rows: CalibrationRow[], terms: TermKey[], opts: { excludeCex: boolean; medianShift: boolean }): { r1: BlindScores; r2: BlindScores; temp: BlindScores; loo: BlindScores; rep: { med: number; within: number } } {
-  const evalSplit = (split: [CalibrationRow[], CalibrationRow[]]): BlindScores => {
+function evalBlind(rows: CalibRow[], terms: TermKey[], opts: { excludeCex: boolean; medianShift: boolean }): { r1: ScoreRow; r2: ScoreRow; temp: ScoreRow; loo: ScoreRow; rep: { med: number; within: number } } {
+  const evalSplit = (split: [CalibRow[], CalibRow[]]): ScoreRow => {
     const fit = genFit(split[0], terms, opts);
     return scoreSplit(split[1].map((r) => fit.predict(r)), split[1], -1e9, 1e9);
   };
@@ -627,8 +627,8 @@ function evalBlind(rows: CalibrationRow[], terms: TermKey[], opts: { excludeCex:
   return { r1, r2, temp, loo, rep: { med: rnd2(meds.reduce((a, b) => a + b, 0) / meds.length), within: rnd2(withins.reduce((a, b) => a + b, 0) / withins.length) } };
 }
 
-function evalFlat(rows: CalibrationRow[]): { r1: BlindScores; r2: BlindScores; loo: BlindScores } {
-  const flatPred = (train: CalibrationRow[], test: CalibrationRow[]): number[] => {
+function evalFlat(rows: CalibRow[]): { r1: ScoreRow; r2: ScoreRow; loo: ScoreRow } {
+  const flatPred = (train: CalibRow[], test: CalibRow[]): number[] => {
     const med = median(train.map((r) => Math.exp(r.log_mcap - r.log_tvl)));
     return test.map((r) => r.log_tvl + Math.log(med));
   };
@@ -657,7 +657,7 @@ function bandIdx(tvl: number): number {
 
 interface OddsFeat { slug: string; category: string; tvl: number; log_tvl: number; growth: number; log_age: number; log_nch: number; listed_at: string | null; has_token: number }
 
-function oddsFeats(snapshot: Snapshot): OddsFeat[] {
+function oddsFeats(snapshot: SnapDoc): OddsFeat[] {
   return snapshot.protocols.map((p) => {
     const f = featOf(p, snapshot.as_of);
     return {
@@ -668,12 +668,12 @@ function oddsFeats(snapshot: Snapshot): OddsFeat[] {
   });
 }
 
-function cohortShare(train: OddsFeat[], test: OddsFeat[]): { p: number; peers: number; cohort: LaunchOdds['cohort'] }[] {
+function cohortShare(train: OddsFeat[], test: OddsFeat[]): { p: number; peers: number; cohort: LaunchProb['cohort'] }[] {
   const globalShare = train.reduce((s, r) => s + r.has_token, 0) / Math.max(1, train.length);
   return test.map((t) => {
     const band = bandIdx(t.tvl);
     let cohort = train.filter((q) => q.category === t.category && bandIdx(q.tvl) === band);
-    let kind: LaunchOdds['cohort'] = 'category+band';
+    let kind: LaunchProb['cohort'] = 'category+band';
     if (cohort.length < 12) { cohort = train.filter((q) => bandIdx(q.tvl) === band); kind = 'band'; }
     if (cohort.length < 12) { cohort = train; kind = 'all'; }
     const share = cohort.reduce((s, r) => s + r.has_token, 0) / Math.max(1, cohort.length);
@@ -738,13 +738,13 @@ function scoreLogit(p: number[], y: number[]): { brier: number; auc: number } {
   return { brier: rnd4(brier), auc: rnd4(auc) };
 }
 
-function catDummies(snapshot: Snapshot): string[] {
+function catDummies(snapshot: SnapDoc): string[] {
   const counts = new Map<string, number>();
   for (const p of snapshot.protocols) counts.set(p.category ?? 'Other', (counts.get(p.category ?? 'Other') ?? 0) + 1);
   return [...counts.entries()].filter(([, n]) => n >= 15).map(([c]) => c).sort();
 }
 
-function checkOdds(snapshot: Snapshot, calibration: CalibrationRow[]): OddsValidation {
+function checkOdds(snapshot: SnapDoc, calibration: CalibRow[]): OddsVal {
   const all = oddsFeats(snapshot);
   const cats = catDummies(snapshot);
   const trainHash = all.filter((r) => slugHash(r.slug) % 2 === 0);
@@ -798,10 +798,10 @@ function checkOdds(snapshot: Snapshot, calibration: CalibrationRow[]): OddsValid
   };
 }
 
-export function validateFit(calibration: CalibrationRow[], snapshot: Snapshot): Validation {
+export function validateFit(calibration: CalibRow[], snapshot: SnapDoc): ValidRes {
   const fit = fitCore(calibration);
-  const rounds: HoldoutRound[] = [];
-  const named: { split: string; parts: [CalibrationRow[], CalibrationRow[]] }[] = [
+  const rounds: HoldoutRes[] = [];
+  const named: { split: string; parts: [CalibRow[], CalibRow[]] }[] = [
     { split: 'slug hash within category, alternating', parts: splitByHash(calibration) },
     { split: 'middle TVL tercile within category held out', parts: splitByTercile(calibration) },
     { split: 'temporal walk-forward: older listings train, newer test', parts: splitByTime(calibration) },
@@ -818,7 +818,7 @@ export function validateFit(calibration: CalibrationRow[], snapshot: Snapshot): 
   const fullInterval = conformalQ(calibration);
   const loo = scoreSplit(looPreds, calibration, fullInterval.lo, fullInterval.hi);
 
-  const repScores: BlindScores[] = [];
+  const repScores: ScoreRow[] = [];
   for (let s = 0; s < 20; s++) {
     const [train, test] = splitBySeed(calibration, 1000 + s);
     const generic = genFit(train, TERMS_SET, OPTS_SET);
@@ -832,7 +832,7 @@ export function validateFit(calibration: CalibrationRow[], snapshot: Snapshot): 
     splits: repScores.length,
   };
 
-  const ablationSpecs: { name: string; verdict: AblationRow['verdict']; terms: TermKey[]; opts: { excludeCex: boolean; medianShift: boolean }; note: string }[] = [
+  const ablationSpecs: { name: string; verdict: AblRes['verdict']; terms: TermKey[]; opts: { excludeCex: boolean; medianShift: boolean }; note: string }[] = [
     { name: 'shipped: log TVL + chain count, CEX out, median shift', verdict: 'kept', terms: TERMS_SET, opts: OPTS_SET, note: 'best or tied on every blind protocol' },
     { name: 'v4 terms: log TVL + growth + log age, all peers', verdict: 'dropped', terms: ['log_tvl', 'growth', 'log_age'], opts: { excludeCex: false, medianShift: false }, note: 'the previous entry; growth and age terms fail blind' },
     { name: 'shipped + growth term', verdict: 'dropped', terms: ['log_tvl', 'log_nch', 'growth'], opts: OPTS_SET, note: 'growth flatters round 1 alone, worsens repeats and LOO median error' },
@@ -841,7 +841,7 @@ export function validateFit(calibration: CalibrationRow[], snapshot: Snapshot): 
     { name: 'shipped, no median shift', verdict: 'dropped', terms: TERMS_SET, opts: { excludeCex: true, medianShift: false }, note: 'the shift trades median error for factor-of-two share: rounds 1-2 within-2x and LOO median error improve with it' },
     { name: 'shipped + placebo noise term', verdict: 'dropped', terms: ['log_tvl', 'log_nch', 'noise'], opts: OPTS_SET, note: 'noise wins rounds 1-2 and ties the repeats but loses leave-one-out on both metrics; no term is kept without the LOO leg' },
   ];
-  const ablations: AblationRow[] = ablationSpecs.map((spec) => {
+  const ablations: AblRes[] = ablationSpecs.map((spec) => {
     const ev = evalBlind(calibration, spec.terms, spec.opts);
     return {
       name: spec.name, verdict: spec.verdict,
@@ -868,10 +868,10 @@ export function validateFit(calibration: CalibrationRow[], snapshot: Snapshot): 
 }
 
 
-function compsNear(p: SnapshotProtocol, snapshot: Snapshot): CompPeer[] {
+function compsNear(p: SnapProto, snapshot: SnapDoc): CompPoint[] {
   const priced = snapshot.protocols.filter((q) => !preToken(q) && q.mcap_usd !== null && q.mcap_usd > 0 && q.tvl_usd > 0);
   const target = Math.log(Math.max(1, p.tvl_usd));
-  const dist = (q: SnapshotProtocol): number => Math.abs(Math.log(Math.max(1, q.tvl_usd)) - target);
+  const dist = (q: SnapProto): number => Math.abs(Math.log(Math.max(1, q.tvl_usd)) - target);
   const sameCat = priced.filter((q) => (q.category ?? 'Other') === (p.category ?? 'Other')).sort((a, b) => dist(a) - dist(b));
   const pool = sameCat.length >= 5 ? sameCat : [...priced].sort((a, b) => dist(a) - dist(b));
   return pool.slice(0, 5).map((q) => ({
@@ -880,7 +880,7 @@ function compsNear(p: SnapshotProtocol, snapshot: Snapshot): CompPeer[] {
   }));
 }
 
-export function assembleBoard(snapshot: Snapshot, validation: Validation): BoardRow[] {
+export function assembleBoard(snapshot: SnapDoc, validation: ValidRes): RankRow[] {
   const watchlist = new Set(snapshot.watchlist);
   const all = oddsFeats(snapshot);
   const oddsFit = fitLogit(all, catDummies(snapshot));
@@ -897,7 +897,7 @@ export function assembleBoard(snapshot: Snapshot, validation: Validation): Board
     const high = Math.round(Math.exp(logValue + validation.interval_hi_log));
     const oddsRow = bySlugOdds.get(p.slug)!;
     const peerRow = peerBySlug.get(p.slug)!;
-    const odds: LaunchOdds = {
+    const odds: LaunchProb = {
       propensity: rnd4(oddsFit.predict(oddsRow)),
       peer_share: rnd4(peerRow.p),
       peers: peerRow.peers,
@@ -931,7 +931,7 @@ export function assembleBoard(snapshot: Snapshot, validation: Validation): Board
   }));
 }
 
-export function liveTokenRows(snapshot: Snapshot): LiveRow[] {
+export function liveTokenRows(snapshot: SnapDoc): LiveTok[] {
   return snapshot.protocols
     .filter((p) => !preToken(p) && p.category !== 'CEX')
     .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0) || b.tvl_usd - a.tvl_usd)
@@ -954,11 +954,11 @@ const LANE_META: Record<string, { label: string; reason: string }> = {
   setaside_exchange_name: { label: 'Set aside: exchange name', reason: 'name begins with an exchange name; an exchange product' },
 };
 
-export function integrityOf(snapshot: Snapshot, board: BoardRow[], validation: Validation): Integrity {
+export function integrityOf(snapshot: SnapDoc, board: RankRow[], validation: ValidRes): IntegrRes {
   const watchlist = new Set(snapshot.watchlist);
   const laneCounts = new Map<string, number>();
   for (const p of snapshot.protocols) laneCounts.set(laneFor(p, watchlist, snapshot.floor_usd), (laneCounts.get(laneFor(p, watchlist, snapshot.floor_usd)) ?? 0) + 1);
-  const lanes: Lane[] = Object.entries(LANE_META).map(([id, meta]) => ({ id, label: meta.label, count: laneCounts.get(id) ?? 0, reason: meta.reason }));
+  const lanes: LaneRow[] = Object.entries(LANE_META).map(([id, meta]) => ({ id, label: meta.label, count: laneCounts.get(id) ?? 0, reason: meta.reason }));
   const laneSum = lanes.reduce((s, l) => s + l.count, 0);
   const boardSlugs = new Set(board.map((r) => r.slug));
   const watchlistCovered = snapshot.watchlist.filter((s) => boardSlugs.has(s)).length;
@@ -974,7 +974,7 @@ export function integrityOf(snapshot: Snapshot, board: BoardRow[], validation: V
     const f = { log_tvl: r.model.log_tvl, log_nch: r.model.log_nch };
     return Math.abs(Math.round(Math.exp(predLog(validation.fit, r.category, f))) - r.implied_value_usd) <= Math.max(2, r.implied_value_usd * 0.001);
   });
-  const self_checks: SelfCheck[] = [
+  const self_checks: CheckRow[] = [
     { name: '758 ledger sums', pass: laneSum === snapshot.protocols.length, detail: `lanes sum to ${laneSum} of ${snapshot.protocols.length} protocols read` },
     { name: 'watchlist covered', pass: watchlistCovered === snapshot.watchlist.length, detail: `${watchlistCovered}/${snapshot.watchlist.length} watchlist protocols ranked` },
     { name: 'no set-aside ranked', pass: eligibleOk, detail: 'every board row sits in a ranked lane' },
@@ -1003,20 +1003,20 @@ export function integrityOf(snapshot: Snapshot, board: BoardRow[], validation: V
   };
 }
 
-export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: RadarData; validation: Validation; integrity: Integrity } {
+export function buildRadar(snapshot: SnapDoc): { board: RankRow[]; radar: RadarDoc; validation: ValidRes; integrity: IntegrRes } {
   const calibration = calibRows(snapshot);
   const validation = validateFit(calibration, snapshot);
   const board = assembleBoard(snapshot, validation);
   const integrity = integrityOf(snapshot, board, validation);
   const live = liveTokenRows(snapshot);
   const watchlist = new Set(snapshot.watchlist);
-  const setAside: SetAsideRow[] = snapshot.protocols
+  const setAside: SetRow[] = snapshot.protocols
     .map((p) => ({ p, lane: laneFor(p, watchlist, snapshot.floor_usd) }))
     .filter(({ lane }) => lane.startsWith('setaside'))
     .sort((a, b) => b.p.tvl_usd - a.p.tvl_usd)
     .map(({ p, lane }) => ({ slug: p.slug, name: p.name, category: p.category, tvl_usd: p.tvl_usd, lane }));
   const bySlug = new Map(snapshot.protocols.map((p) => [p.slug, p]));
-  const peers: PeerPoint[] = calibration.map((c) => {
+  const peers: PeerDot[] = calibration.map((c) => {
     const p = bySlug.get(c.slug)!;
     const pred = predLog(validation.fit, c.category, { log_tvl: c.log_tvl, log_nch: c.log_nch });
     return {
@@ -1025,7 +1025,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       resid: rnd4(c.log_mcap - pred),
     };
   });
-  const radar: RadarData = {
+  const radar: RadarDoc = {
     as_of: snapshot.as_of, source: snapshot.source, floor_usd: snapshot.floor_usd,
     model_version: MODEL_VERSION, validation, integrity,
     watchlist: snapshot.watchlist, watchlist_size: snapshot.watchlist.length,
@@ -1055,12 +1055,12 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   return { board, radar, validation, integrity };
 }
 
-export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
+export function boardIssue(board: RankRow[], snapshot: SnapDoc): string | null {
   const problems = boardFaults(board, snapshot);
   return problems.length > 0 ? problems[0]! : null;
 }
 
-export function boardFaults(board: BoardRow[], snapshot: Snapshot): string[] {
+export function boardFaults(board: RankRow[], snapshot: SnapDoc): string[] {
   const problems: string[] = [];
   const watchlist = new Set(snapshot.watchlist);
   const slugs = new Set(board.map((r) => r.slug));
@@ -1083,16 +1083,16 @@ export function boardFaults(board: BoardRow[], snapshot: Snapshot): string[] {
   return problems;
 }
 
-export interface BoardValueSummary {
-  rows: number;
-  total_implied_value_usd: number;
-  median_implied_value_usd: number;
-  watchlist_rows: number;
-  top_category: string | null;
+export interface BoardSum {
   top_category_implied_value_usd: number;
+  top_category: string | null;
+  watchlist_rows: number;
+  median_implied_value_usd: number;
+  total_implied_value_usd: number;
+  rows: number;
 }
 
-export function summarizeBoard(board: BoardRow[], snapshot: Snapshot): BoardValueSummary {
+export function summarizeBoard(board: RankRow[], snapshot: SnapDoc): BoardSum {
   const values = board.map((r) => r.implied_value_usd).sort((a, b) => a - b);
   const total = values.reduce((sum, v) => sum + v, 0);
   const medianValue = values.length === 0 ? 0 : Math.round(median(values));
@@ -1108,10 +1108,10 @@ export function summarizeBoard(board: BoardRow[], snapshot: Snapshot): BoardValu
   };
 }
 
-export interface ValueBand { label: string; rows: number; total_implied_value_usd: number }
+export interface BandRow { label: string; rows: number; total_implied_value_usd: number }
 
-export function valueBands(board: BoardRow[]): ValueBand[] {
-  const bands: ValueBand[] = [
+export function valueBands(board: RankRow[]): BandRow[] {
+  const bands: BandRow[] = [
     { label: 'Over $100M', rows: 0, total_implied_value_usd: 0 },
     { label: '$10M to $100M', rows: 0, total_implied_value_usd: 0 },
     { label: '$1M to $10M', rows: 0, total_implied_value_usd: 0 },
@@ -1125,14 +1125,14 @@ export function valueBands(board: BoardRow[]): ValueBand[] {
   return bands;
 }
 
-export function describeBands(board: BoardRow[]): string {
+export function describeBands(board: RankRow[]): string {
   return valueBands(board)
     .filter((b) => b.rows > 0)
     .map((b) => `${b.label}: ${b.rows} rows (${Math.round((b.rows / Math.max(board.length, 1)) * 100)}%)`)
     .join(', ');
 }
 
-export function parseSnapshot(text: string): Snapshot {
+export function parseSnapshot(text: string): SnapDoc {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { throw new BadSnapshot('snapshot.json is not JSON'); }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new BadSnapshot('snapshot.json is not a JSON object');
@@ -1163,7 +1163,7 @@ export function parseSnapshot(text: string): Snapshot {
   return { as_of: o.as_of, source: o.source, floor_usd: o.floor_usd, protocols, watchlist: o.watchlist as string[] };
 }
 
-export function dataScript(radar: RadarData): string {
+export function dataScript(radar: RadarDoc): string {
   return `window.RADAR=${JSON.stringify(radar)};\n`;
 }
 

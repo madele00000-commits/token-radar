@@ -12,7 +12,7 @@
 // (MODEL) and the shared row types but owns the whole farm surface itself.
 
 import { MODEL } from "./model.ts";
-import type { FarmEconomics, LaunchOdds, SnapshotProtocol } from "./model.ts";
+import type { FarmCost, LaunchProb, SnapProto } from "./model.ts";
 
 /** One dated line of a farm plan: when, what, what it costs, how long, how many transactions. */
 export interface FarmStep {
@@ -27,7 +27,7 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
 const usd = (n: number): string => `$${Math.round(n).toLocaleString("en-US")}`;
 
 /** Capital one position needs, tiered on the protocol's TVL: deeper protocols justify more, thin ones stay small. */
-function stakeFor(p: SnapshotProtocol): number {
+function stakeFor(p: SnapProto): number {
   const tvl = p.tvl_usd;
   if (tvl >= 5_000_000_000) return 300;
   if (tvl >= 1_000_000_000) return 200;
@@ -61,7 +61,7 @@ function gasEstimate(chain: string): number {
  * launch propensity times the stated farmer share). Returns dollars, hours,
  * the cover multiple, net per hour and the break-even wallet share.
  */
-export function farmEconomics(p: SnapshotProtocol, age: number | null, implied: number, odds: LaunchOdds): FarmEconomics {
+export function farmEconomics(p: SnapProto, age: number | null, implied: number, odds: LaunchProb): FarmCost {
   const capital = stakeFor(p);
   const hold = holdFor(age);
   const chain = p.chains.length > 0 ? p.chains[0]! : "its main chain";
@@ -105,7 +105,7 @@ export function farmEconomics(p: SnapshotProtocol, age: number | null, implied: 
 }
 
 /** The single action that qualifies a wallet on this protocol, phrased for its category. */
-function primaryAction(p: SnapshotProtocol, capital: number, chain: string): string {
+function primaryAction(p: SnapProto, capital: number, chain: string): string {
   const c = (p.category ?? "").toLowerCase();
   const n = p.name;
   if (c.includes("lend") || c.includes("cdp") || c.includes("collateral")) return `Deposit ${usd(capital)} of USDC as supply on ${n} via ${chain}, then leave the position open.`;
@@ -126,7 +126,7 @@ function primaryAction(p: SnapshotProtocol, capital: number, chain: string): str
  * action, weekly check-ins across the hold, a mid-hold review, the exit and the
  * costed verdict. Every step lands inside the gate's 20-600 character bound.
  */
-export function farmSteps(p: SnapshotProtocol, age: number | null, econ: FarmEconomics): FarmStep[] {
+export function farmSteps(p: SnapProto, age: number | null, econ: FarmCost): FarmStep[] {
   void age;
   const chain = p.chains.length > 0 ? p.chains[0]! : "its main chain";
   const stake = econ.capital_usd;
