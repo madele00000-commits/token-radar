@@ -1,17 +1,14 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar - pre-token protocols ranked by implied value</title>
+<title>Token Radar — pre-token protocols ranked by a blind-tested implied value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <a class="skip" href="#board">Skip to the board</a>
-<div id="app" aria-busy="true"></div>
-<!-- The dataset is written to ../data.js by main.ts from the sealed snapshot; the page runs with no
-     network. The model that turns snapshot figures into implied value lives in app.js and is recomputed
-     there for every row, so what the page shows and what board.json carries are the same arithmetic. -->
+<main id="board" aria-busy="true"></main>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
