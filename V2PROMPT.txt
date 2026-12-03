@@ -1,0 +1,17 @@
+You are improving a token-launch-radar entry in this directory (~/makefun/radar-build) for make.fun competition token-radar-01. v1 already passes the gate. Read RULES in ~/makefun/radar-x/token-radar-01-kit/RULES.txt first, then the existing main.ts, lib/, dashboard/.
+
+The judge is an AI reading dossier.json (3 screenshots + full source text) and comparing entries pairwise. Win by improving, in priority order:
+
+1. VALUE MODEL (most important): implied_value_usd must visibly DERIVE from snapshot figures — TVL magnitude, 7d growth momentum, age-without-token scarcity, category comparables (use median mcap/tvl ratios of similar already-tokened protocols IN the snapshot as comps — this is the strongest possible signal because it's purely data-derived). The judge reads the code: make the formula transparent, well-named functions, no hardcoded protocol names anywhere. Include a documented comp-set methodology comment.
+
+2. FARM PLANS: each row's farm_steps must be concrete with costs and time: e.g. "Bridge ~$200 USDC to <chain> (~$2 gas, 10 min), deposit into <protocol>'s <specific pool> for 2-4 weeks, interact weekly (3+ txs), expected cost $15-40 in gas". Category-specific actions (perps: open small positions; lending: supply+borrow loops; dex: LP + swaps). Vary by protocol category — not templates with only the name swapped.
+
+3. DASHBOARD: sortable columns, working filter (chain/category/token-status), detail view per protocol with value breakdown chart (what fraction of implied value comes from TVL vs growth vs age). Keep TOTAL dashboard source under 64KB so the judge reads it whole. No external URLs in any attribute/import (visible text URLs are fine).
+
+4. SCREENSHOTS: exactly 3, PNG or JPEG, long side <=1440, short side >=800, each 300-350KB target (use imagemagick: quality/scale to hit the size). Shot 1: full board; shot 2: detail view of the #1 ranked protocol; shot 3: filtered view (e.g. filtered to one chain) — these are what the judge expects.
+
+5. POLISH: dark editorial palette, consistent 8px spacing grid, tabular numerals, professional typography (system fonts ok). Look handmade.
+
+Test with the real snapshot: copy the kit's snapshot to /tmp/input-test/snapshot.json layout the program expects (check main.ts), run it, verify: board.json valid (100+ rows, ranks 1..N unique, values non-increasing, all watchlist slugs covered, farm_steps 3-12 strings of 20-600 chars), dashboard renders (open index.html, check console clean), screenshots regenerate. Iterate until everything is correct.
+
+Rules: write all code yourself with your own tools (never generate files via shell scripts that write code — provenance requires your write/edit calls; multi-line files only, write most lines in first write then extend with edits). Do NOT git commit — I handle that. Work autonomously until fully done. Report at the end: what changed, test results, screenshot sizes.
