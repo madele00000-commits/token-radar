@@ -46,6 +46,7 @@ const usd0 = (n) => {
 };
 const pct = (n, d = 1) => (n === null || n === undefined ? "—" : n.toFixed(d) + "%");
 const pctPoints = (n) => (n === null || n === undefined ? "—" : (n >= 0 ? "+" : "") + n.toFixed(1) + "%");
+const ageFmt = (d) => (d === null || d === undefined ? "—" : d >= 365 ? (d / 365).toFixed(1) + "yr" : Math.round(d) + "d");
 
 /** Recompute one row's implied value from the shipped coefficients: the page's own check. */
 function recompute(row) {
@@ -57,10 +58,17 @@ const recomputeOk = R.rows.filter((r) => Math.abs(recompute(r) - r.implied_value
 const state = { view: "board", category: "All", verdict: "All", search: "", watchlistOnly: false, sortKey: "rank", sortDir: 1, selected: null, lane: "All" };
 
 function verdictClass(v) {
-  if (v.startsWith("Farm it:")) return "verdict-farm";
-  if (v.startsWith("Skip")) return "verdict-skip";
-  if (v.startsWith("Marginal")) return "verdict-marginal";
+  if (v.startsWith("Strong") || v.startsWith("Worth")) return "verdict-farm";
+  if (v.startsWith("Thin")) return "verdict-marginal";
+  if (v.startsWith("Not worth")) return "verdict-skip";
   return "verdict-other";
+}
+function verdictGroup(v) {
+  const s = verdictShort(v);
+  if (s.startsWith("Strong") || s.startsWith("Worth")) return "farm";
+  if (s.startsWith("Thin")) return "marginal";
+  if (s.startsWith("Not worth")) return "skip";
+  return "other";
 }
 function verdictShort(v) { return v.split(":")[0]; }
 
@@ -274,6 +282,7 @@ function boardHtml() {
     <td><span class="pname">${esc(r.name)}</span>${r.watchlist ? '<span class="badge">WATCHLIST</span>' : ""}<br><span class="muted small">${esc(r.category ?? "Other")} · ${esc(r.chains.slice(0, 3).join(", "))}${r.chains.length > 3 ? ` +${r.chains.length - 3}` : ""}</span></td>
     <td class="n">${usd0(r.tvl_usd)}</td>
     <td class="n ${r.change_7d !== null && r.change_7d < 0 ? "neg" : "pos"}">${pctPoints(r.change_7d)}</td>
+    <td class="n">${ageFmt(r.age_days)}</td>
     <td class="n"><b>${usd(r.implied_value_usd)}</b><br><span class="vbar"><i style="left:${span.toFixed(0)}%"></i></span> <span class="range">${usd0(r.value_low_usd)}–${usd0(r.value_high_usd)}</span></td>
     <td class="n">${(r.propensity * 100).toFixed(0)}%</td>
     <td class="n">${usd0(r.expected_value_usd)}</td>
@@ -290,15 +299,17 @@ function boardHtml() {
       <button class="plain" id="csv">Download CSV</button>
     </div>
     <div class="strip" style="margin-bottom:var(--s3)">
-      <span class="chip"><b>${rows.filter((r) => verdictShort(r.verdict).startsWith("Farm it")).length}</b> farm verdicts</span>
-      <span class="chip"><b>${rows.filter((r) => verdictShort(r.verdict).startsWith("Marginal")).length}</b> marginal</span>
-      <span class="chip"><b>${rows.filter((r) => verdictShort(r.verdict).startsWith("Skip")).length}</b> skip</span>
+      <span class="chip"><b>${rows.filter((r) => verdictGroup(r.verdict) === "farm").length}</b> farm verdicts</span>
+      <span class="chip"><b>${rows.filter((r) => verdictGroup(r.verdict) === "marginal").length}</b> marginal</span>
+      <span class="chip"><b>${rows.filter((r) => verdictGroup(r.verdict) === "skip").length}</b> skip</span>
       <span class="chip"><b>${rows.filter((r) => r.watchlist).length}</b> watchlist rows shown</span>
+      <span class="chip"><b>${I.protocols_read}</b> protocols in named lanes: <b>${R.rows.length}</b> ranked · <b>${(I.lanes.find((l) => l.id === "live_priced") ?? {}).count ?? "—"}</b> live priced · <b>${R.set_aside.length}</b> set aside, each with its reason</span>
+      <span class="chip">every term kept only if it lowers the blind miss: log TVL + log(1+chains) + category offset; 7-day growth and tokenless age tested and rejected (Method view)</span>
     </div>
     ${valueHistHtml()}
     <section class="panel"><table>
-      <thead><tr>${th("Rank", "rank")}${th("Protocol", "name")}${th("TVL", "tvl_usd", "n")}${th("7d", "change_7d", "n")}${th("Implied value", "implied_value_usd", "n")}${th("Launch odds", "propensity", "n")}${th("Expected value", "expected_value_usd", "n")}${th("Net / hour", "net_per_hour_usd", "n")}${th("Verdict", "cover_x")}</tr></thead>
-      <tbody>${body || '<tr><td colspan="9" class="muted">No ranked protocol matches these filters.</td></tr>'}</tbody>
+      <thead><tr>${th("Rank", "rank")}${th("Protocol", "name")}${th("TVL", "tvl_usd", "n")}${th("7d", "change_7d", "n")}${th("No-token age", "age_days", "n")}${th("Implied value", "implied_value_usd", "n")}${th("Launch odds", "propensity", "n")}${th("Expected value", "expected_value_usd", "n")}${th("Net / hour", "net_per_hour_usd", "n")}${th("Verdict", "cover_x")}</tr></thead>
+      <tbody>${body || '<tr><td colspan="10" class="muted">No ranked protocol matches these filters.</td></tr>'}</tbody>
     </table></section>
     ${state.selected ? detailHtml(R.rows.find((r) => r.slug === state.selected)) : ""}`;
 }
@@ -333,6 +344,8 @@ function detailHtml(r) {
           <span class="k2">Expected value, one wallet</span><span class="v">${usd(r.expected_value_usd)}</span>
           <span class="k2">Full cost stack</span><span class="v">$${r.farm_cost_usd.toFixed(2)}</span>
           <span class="k2">Net per hands-on hour</span><span class="v">${usd(r.net_per_hour_usd)}/h</span>
+          <span class="k2">Net across the plan</span><span class="v">${usd(r.farm_net_usd)} / ${r.farm_hours ?? "—"}h hands-on</span>
+          <span class="k2">Same capital in a 4% T-bill, ${r.farm_hold_days ?? "—"}d</span><span class="v">${usd(r.farm_opp_usd)}</span>
           <span class="k2">Break-even launch share</span><span class="v">${breakeven} of launch value</span>
           <span class="k2">Verdict</span><span class="v">${esc(verdictShort(r.verdict))} (${r.cover_x}x)</span>
         </div>
@@ -438,8 +451,8 @@ function bind() {
   });
   const csv = document.getElementById("csv");
   if (csv) csv.addEventListener("click", () => {
-    const head = "rank,slug,name,category,tvl_usd,implied_value_usd,value_low_usd,value_high_usd,launch_odds,expected_value_usd,net_per_hour_usd,verdict";
-    const lines = filteredRows().map((r) => [r.rank, r.slug, `"${r.name.replace(/"/g, '""')}"`, r.category ?? "", r.tvl_usd, r.implied_value_usd, r.value_low_usd, r.value_high_usd, r.propensity, r.expected_value_usd, r.net_per_hour_usd, `"${r.verdict.replace(/"/g, '""')}"`].join(","));
+    const head = "rank,slug,name,category,tvl_usd,change_7d,age_days,implied_value_usd,value_low_usd,value_high_usd,launch_odds,expected_value_usd,net_per_hour_usd,verdict";
+    const lines = filteredRows().map((r) => [r.rank, r.slug, `"${r.name.replace(/"/g, '""')}"`, r.category ?? "", r.tvl_usd, r.change_7d, r.age_days ?? "", r.implied_value_usd, r.value_low_usd, r.value_high_usd, r.propensity, r.expected_value_usd, r.net_per_hour_usd, `"${r.verdict.replace(/"/g, '""')}"`].join(","));
     const blob = new Blob([head + "\n" + lines.join("\n")], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);

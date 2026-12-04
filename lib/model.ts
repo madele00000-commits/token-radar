@@ -993,6 +993,9 @@ export function buildRadar(snapshot: SnapDoc): { board: RankRow[]; radar: RadarD
       expected_value_usd: r.farm_economics.expected_value_usd, farm_cost_usd: r.farm_economics.total_cost_usd,
       net_per_hour_usd: r.farm_economics.net_per_hour_usd, breakeven_share_pct: r.farm_economics.breakeven_share_pct,
       cover_x: r.farm_economics.cover_x, verdict: r.farm_economics.verdict,
+      farm_net_usd: r.farm_economics.net_usd, farm_hours: r.farm_economics.hours,
+      farm_capital_usd: r.farm_economics.capital_usd, farm_hold_days: r.farm_economics.hold_days,
+      farm_opp_usd: r.farm_economics.opportunity_usd,
       farm_steps: r.farm_steps, comps: r.comps,
       contributions: [
         { label: "intercept + median shift", log_points: r4(validation.fit.intercept + validation.fit.median_shift) },
