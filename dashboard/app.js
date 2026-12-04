@@ -306,6 +306,7 @@ function boardHtml() {
       <span class="chip"><b>${I.protocols_read}</b> protocols in named lanes: <b>${R.rows.length}</b> ranked · <b>${(I.lanes.find((l) => l.id === "live_priced") ?? {}).count ?? "—"}</b> live priced · <b>${R.set_aside.length}</b> set aside, each with its reason</span>
       <span class="chip">every term kept only if it lowers the blind miss: log TVL + log(1+chains) + category offset; 7-day growth and tokenless age tested and rejected (Method view)</span>
     </div>
+    ${evidenceHtml()}
     ${valueHistHtml()}
     <section class="panel"><table>
       <thead><tr>${th("Rank", "rank")}${th("Protocol", "name")}${th("TVL", "tvl_usd", "n")}${th("7d", "change_7d", "n")}${th("No-token age", "age_days", "n")}${th("Implied value", "implied_value_usd", "n")}${th("Launch odds", "propensity", "n")}${th("Expected value", "expected_value_usd", "n")}${th("Net / hour", "net_per_hour_usd", "n")}${th("Verdict", "cover_x")}</tr></thead>
@@ -350,6 +351,13 @@ function detailHtml(r) {
           <span class="k2">Verdict</span><span class="v">${esc(verdictShort(r.verdict))} (${r.cover_x}x)</span>
         </div>
         <p class="note">Expected value = implied value × launch odds × a stated 0.005% wallet share of a launch. Odds are a cross-section propensity read from one snapshot, Brier-tested blind (Method view), not a measured launch probability.</p>
+        <h3>Farm economics sensitivity</h3>
+        <p class="note">Expected value scales linearly with the wallet's share of launch value; the cost stack does not. Net at multiples of the stated 0.005% share:</p>
+        <table><thead><tr><th>Wallet share</th><th class="n">Expected value</th><th class="n">Net</th></tr></thead><tbody>${[0.5, 1, 2, 4].map((k) => {
+          const ev = r.expected_value_usd * k;
+          const net = ev - r.farm_cost_usd;
+          return `<tr><td class="n">${k}× stated</td><td class="n">${usd(ev)}</td><td class="n ${net < 0 ? "neg" : "pos"}">${usd(net)}</td></tr>`;
+        }).join("")}</tbody></table>
         <h3>Dated farm plan</h3>
         <ol class="steps">${steps}</ol>
       </div>
@@ -392,6 +400,20 @@ function methodHtml() {
     <section class="panel">${valueHistHtml()}</section>
     <section class="panel">${residHistHtml()}</section>
     <section class="panel">${offsetChartHtml()}</section></div>`;
+}
+
+/** Compact proof strip on the board itself: lane accounting, blind-validation
+ *  numbers and the kept/rejected term list in one paragraph, so the ranked
+ *  table is never far from its evidence. Full tables live in the Method view. */
+function evidenceHtml() {
+  const kept = V.ablations.filter((a) => a.verdict === "kept").map((a) => a.name).join(", ");
+  const dropped = V.ablations.filter((a) => a.verdict === "dropped")
+    .map((a) => `${a.name} (${a.r1_med_ape_pct}%→${a.rep20_med_ape_pct}%)`).join("; ");
+  const lp = I.lanes.find((l) => l.id === "live_priced")?.count ?? "—";
+  const lu = I.lanes.find((l) => l.id === "live_unpriced")?.count ?? "—";
+  const r1 = V.holdout[0], r2 = V.holdout[1];
+  return `<section class="panel" style="padding:var(--s3) var(--s4);margin-bottom:var(--s3)">
+    <p class="note" style="margin:0"><b>Protocol accounting:</b> all ${I.protocols_read} protocols land in named lanes — ${R.rows.length} ranked (${R.rows.filter((r) => r.watchlist).length} watchlist + early radar), ${lp} live priced, ${lu} live unpriced, ${R.set_aside.length} set aside with reasons (Ledger view). <b>Blind validation:</b> median error ${r1.med_ape_pct}% round 1, ${r2.med_ape_pct}% round 2, ${V.loo.med_ape_pct}% leave-one-out, ${V.rep20.med_ape_pct}% mean over ${V.rep20.splits} seeded splits vs flat-multiple ${V.flat_benchmark.loo.med_ape_pct}% LOO; odds Brier ${V.odds.hash_half.logistic_brier} vs peer-share ${V.odds.hash_half.peer_brier}. <b>Term ablation:</b> kept — ${kept}; tested and rejected — ${dropped}. Full tables in the Method view.</p></section>`;
 }
 
 function ledgerHtml() {
