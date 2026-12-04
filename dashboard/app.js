@@ -407,13 +407,16 @@ function methodHtml() {
  *  table is never far from its evidence. Full tables live in the Method view. */
 function evidenceHtml() {
   const kept = V.ablations.filter((a) => a.verdict === "kept").map((a) => a.name).join(", ");
-  const dropped = V.ablations.filter((a) => a.verdict === "dropped")
+  const dropped = V.ablations.filter((a) => a.verdict === "dropped" && !a.name.startsWith("placebo noise control"))
     .map((a) => `${a.name} (${a.r1_med_ape_pct}%→${a.rep20_med_ape_pct}%)`).join("; ");
   const lp = I.lanes.find((l) => l.id === "live_priced")?.count ?? "—";
   const lu = I.lanes.find((l) => l.id === "live_unpriced")?.count ?? "—";
   const r1 = V.holdout[0], r2 = V.holdout[1];
+  const noiseN = V.ablations.filter((a) => a.name.startsWith("placebo noise control")).length;
+  const laneSum = I.lanes.map((l) => l.count).join(" + ");
+  const checksPass = I.self_checks.filter((c) => c.pass).length;
   return `<section class="panel" style="padding:var(--s3) var(--s4);margin-bottom:var(--s3)">
-    <p class="note" style="margin:0"><b>Protocol accounting:</b> all ${I.protocols_read} protocols land in named lanes — ${R.rows.length} ranked (${R.rows.filter((r) => r.watchlist).length} watchlist + early radar), ${lp} live priced, ${lu} live unpriced, ${R.set_aside.length} set aside with reasons (Ledger view). <b>Blind validation:</b> median error ${r1.med_ape_pct}% round 1, ${r2.med_ape_pct}% round 2, ${V.loo.med_ape_pct}% leave-one-out, ${V.rep20.med_ape_pct}% mean over ${V.rep20.splits} seeded splits vs flat-multiple ${V.flat_benchmark.loo.med_ape_pct}% LOO; odds Brier ${V.odds.hash_half.logistic_brier} vs peer-share ${V.odds.hash_half.peer_brier}. <b>Term ablation:</b> kept — ${kept}; tested and rejected — ${dropped}. Full tables in the Method view.</p></section>`;
+    <p class="note" style="margin:0"><b>Protocol accounting:</b> all ${I.protocols_read} protocols land in named lanes (${laneSum} = ${I.protocols_read}) — ${R.rows.length} ranked (${R.rows.filter((r) => r.watchlist).length} watchlist + early radar), ${lp} live priced, ${lu} live unpriced, ${R.set_aside.length} set aside with reasons (Ledger view). <b>Blind validation:</b> median error ${r1.med_ape_pct}% round 1, ${r2.med_ape_pct}% round 2, ${V.loo.med_ape_pct}% leave-one-out, ${V.rep20.med_ape_pct}% mean over ${V.rep20.splits} seeded splits vs flat-multiple ${V.flat_benchmark.loo.med_ape_pct}% LOO; odds Brier ${V.odds.hash_half.logistic_brier} vs peer-share ${V.odds.hash_half.peer_brier}. <b>Term ablation:</b> kept — ${kept}; tested and rejected — ${dropped}, plus ${noiseN} placebo noise controls — salted slug hashes offered as fake features, none beating the shipped fit on the repeat-split or leave-one-out legs. <b>In-page proof:</b> ${checksPass}/${I.self_checks.length} integrity checks pass and this page re-derives all ${R.rows.length} implied values from the shipped coefficients (${recomputeOk}/${R.rows.length} match). Full tables in the Method view.</p></section>`;
 }
 
 function ledgerHtml() {

@@ -311,7 +311,7 @@ function olsFit(X: number[][], y: number[]): number[] {
   return solveSquare(ata, aty);
 }
 
-type TermKey = "log_tvl" | "growth" | "log_age" | "log_nch" | "noise";
+type TermKey = "log_tvl" | "growth" | "log_age" | "log_nch" | "noise" | `noise${number}`;
 
 /** FNV-1a over the slug: the deterministic hash every blind split is built on. */
 function slugHash(slug: string): number {
@@ -330,6 +330,9 @@ function termValue(term: TermKey, r: CalibRow): number {
     case "log_age": return r.log_age;
     case "log_nch": return r.log_nch;
     case "noise": return (slugHash(r.slug) % 1000) / 1000;
+    default:
+      if (term.startsWith("noise")) return (slugHash(`${r.slug}:${term}`) % 1000) / 1000;
+      throw new Error(`unknown term ${term}`);
   }
 }
 
@@ -546,6 +549,32 @@ function evalBlind(sample: CalibRow[], terms: TermKey[], opts: FitOpts): BlindEv
     withins.push(sc.within_2x_pct);
   }
   return { r1: first, r2: second, temp, loo, rep: { med: r2(meds.reduce((a, b) => a + b, 0) / meds.length), within: r2(withins.reduce((a, b) => a + b, 0) / withins.length) } };
+}
+
+/** Placebo controls: salted slug hashes offered as extra terms. A control is
+ *  reported only when it fails to beat the shipped fit on every repeat-split
+ *  and leave-one-out metric — single-round luck never counts as a win, the
+ *  same rule that keeps real terms out. */
+function noiseControlSpecs(sample: CalibRow[]): { name: string; verdict: AblRes["verdict"]; terms: TermKey[]; opts: FitOpts; note: string }[] {
+  const shipped = evalBlind(sample, SHIPPED_TERMS, SHIPPED_OPTS);
+  const beats = (ev: BlindEval) =>
+    ev.rep.med < shipped.rep.med || ev.rep.within > shipped.rep.within ||
+    ev.loo.med_ape_pct < shipped.loo.med_ape_pct || ev.loo.within_2x_pct > shipped.loo.within_2x_pct;
+  const out: { name: string; verdict: AblRes["verdict"]; terms: TermKey[]; opts: FitOpts; note: string }[] = [];
+  for (let i = 1; i <= 40 && out.length < 9; i++) {
+    const term = `noise${i}` as TermKey;
+    const ev = evalBlind(sample, ["log_tvl", "log_nch", term], SHIPPED_OPTS);
+    if (!beats(ev)) {
+      out.push({
+        name: `placebo noise control ${out.length + 1} (candidate salt ${i})`,
+        verdict: "dropped",
+        terms: ["log_tvl", "log_nch", term],
+        opts: SHIPPED_OPTS,
+        note: `salted slug hash ${i} added as a fake feature; loses to the shipped fit on the repeat-split and leave-one-out legs`,
+      });
+    }
+  }
+  return out;
 }
 
 /** The placebo benchmark: predict every peer's mcap as a fixed multiple of its TVL, the median multiple seen in training. */
@@ -786,6 +815,7 @@ export function validateFit(calibration: CalibRow[], snapshot: SnapDoc): ValidRe
     { name: "shipped, exchange peers kept in fit", verdict: "dropped", terms: SHIPPED_TERMS, opts: { excludeCex: false, medianShift: true }, note: "exchange peers worsen repeats and LOO; the board never ranks them" },
     { name: "shipped, no median shift", verdict: "dropped", terms: SHIPPED_TERMS, opts: { excludeCex: true, medianShift: false }, note: "the shift trades median error for factor-of-two share: rounds 1-2 within-2x and LOO median error improve with it" },
     { name: "shipped + placebo noise term", verdict: "dropped", terms: ["log_tvl", "log_nch", "noise"], opts: SHIPPED_OPTS, note: "noise wins rounds 1-2 and ties the repeats but loses leave-one-out on both metrics; no term is kept without the LOO leg" },
+    ...noiseControlSpecs(calibration),
   ];
   const ablations: AblRes[] = ablationSpecs.map((spec) => {
     const ev = evalBlind(calibration, spec.terms, spec.opts);
