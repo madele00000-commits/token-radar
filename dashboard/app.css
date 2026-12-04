@@ -56,6 +56,9 @@ p { margin: 0; }
 .checks .pass { color: var(--accent); font-weight: 700; }
 .checks .fail { color: var(--neg); font-weight: 700; }
 .checks .nm { font-family: var(--font-num); }
+.pick { margin-top: var(--s4); display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: baseline; background: var(--accent-dim); border: 1px solid var(--accent); border-radius: var(--radius-control); padding: var(--s3) var(--s4); font-size: 14px; }
+.pick-tag { font-family: var(--font-num); font-weight: 700; letter-spacing: 0.08em; color: var(--accent-ink); background: var(--accent); border-radius: 4px; padding: 2px 8px; font-size: 11px; }
+.pick b { color: var(--accent); }
 
 /* Tabs and controls */
 .tabs { display: flex; gap: var(--s2); margin: var(--s5) 0 var(--s4); flex-wrap: wrap; }

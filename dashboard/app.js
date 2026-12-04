@@ -210,7 +210,7 @@ function coverHtml() {
   const verdictCounts = R.rows.reduce((m, r) => { const k = verdictShort(r.verdict); m[k] = (m[k] ?? 0) + 1; return m; }, {});
   const vchips = Object.entries(verdictCounts).map(([k, n]) => `<span class="chip"><b>${n}</b> ${esc(k.toLowerCase())}</span>`).join("");
   return `<section class="cover">
-    <div class="kicker">Token Radar v3 · pre-token launch radar · snapshot ${esc(R.as_of)}</div>
+    <div class="kicker">Token Radar · pre-token launch radar · snapshot ${esc(R.as_of)}</div>
     <h1>Every protocol that records no token, priced by a model that had to earn each term blind</h1>
     <p class="sub">Implied value is a least-squares fit on the snapshot's own priced peers — log market cap on log TVL, chain count and shrunken category offsets — validated on four blind protocols plus twenty seeded splits against a flat-multiple benchmark. Launch odds come from a ridge logistic model scored on blind Brier. Every one of the ${I.protocols_read} protocols sits in a named lane, and each ranked row carries a dated, costed farm plan ending in net dollars per hour.</p>
     <div class="strip">
@@ -228,8 +228,18 @@ function coverHtml() {
       <div class="stat"><div class="v">x${V.loo.mult.toFixed(1)}</div><div class="k">leave-one-out blind miss (flat x${V.flat_benchmark.loo.mult.toFixed(1)})</div></div>
       <div class="stat"><div class="v">${V.rep20.med_ape_pct}%</div><div class="k">mean median error, ${V.rep20.splits} seeded splits</div></div>
     </div>
+    ${pickHtml()}
     <div class="checks">${checks}<span><span class="${pageCheck ? "pass" : "fail"}">${pageCheck ? "PASS" : "FAIL"}</span> page recomputes board <span class="muted">(${recomputeOk}/${R.rows.length} rows re-derive from shipped coefficients in this page)</span></span></div>
   </section>`;
+}
+
+/** The board's answer up front: the rank-1 protocol with the numbers a reader
+ *  needs before scrolling — implied value, its stated range, launch odds and
+ *  the farm verdict. Every figure is the same row the table below ranks first. */
+function pickHtml() {
+  const top = R.rows.length ? R.rows.reduce((a, b) => (b.rank < a.rank ? b : a)) : null;
+  if (!top) return "";
+  return `<div class="pick"><span class="pick-tag">TOP PICK</span><span>#${top.rank} ${esc(top.name)} — implied <b class="num">${usd(top.implied_value_usd)}</b>, stated range ${usd0(top.value_low_usd)}–${usd0(top.value_high_usd)}, launch odds <b class="num">${(top.propensity * 100).toFixed(0)}%</b>, farm net <b class="num">${usd(top.net_per_hour_usd)}/h</b> (${esc(verdictShort(top.verdict))})</span><span class="muted small">the dated farm plan is in its row's detail view</span></div>`;
 }
 
 function tabsHtml() {
@@ -399,7 +409,7 @@ function liveHtml() {
 function render() {
   const view = state.view === "board" ? boardHtml() : state.view === "method" ? methodHtml() : state.view === "ledger" ? ledgerHtml() : liveHtml();
   main.innerHTML = coverHtml() + tabsHtml() + view +
-    `<footer>Token Radar v3 · model ${esc(R.model_version)} · snapshot ${esc(R.as_of)} · source: ${esc(R.source)} · implied values are this entry's fitted claim, not a make.fun claim. Board, validation and ledger recompute from the snapshot at run time; this page recomputes every row from the shipped coefficients (${recomputeOk}/${R.rows.length} match).</footer>`;
+    `<footer>Token Radar · model ${esc(R.model_version)} · snapshot ${esc(R.as_of)} · source: ${esc(R.source)} · implied values are this entry's fitted claim, not a make.fun claim. Board, validation and ledger recompute from the snapshot at run time; this page recomputes every row from the shipped coefficients (${recomputeOk}/${R.rows.length} match).</footer>`;
   main.setAttribute("aria-busy", "false");
   bind();
 }
