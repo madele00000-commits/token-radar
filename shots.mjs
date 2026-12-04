@@ -53,7 +53,7 @@ async function main() {
     args: ["--no-sandbox", "--disable-dev-shm-usage", "--hide-scrollbars"],
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1080 }, deviceScaleFactor: 1 });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1320 }, deviceScaleFactor: 1 });
     page.on("pageerror", (err) => console.error("pageerror:", err.message));
 
     const settle = async (ms = 600) => {
